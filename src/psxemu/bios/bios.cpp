@@ -87,44 +87,60 @@ bios_call_result bcall(Bios& bios, R3000& emu)
     return bcall_impl<Fn, decltype(Fn)>::run(bios, emu);
 }
 
-std::unordered_map<uint32_t, bios_call_result (*)(Bios& bios, R3000& emu)> const bios_fns = {
-    {0xa00b, bcall<&Bios::noop_return<BuildIdLocation>>}, // OBHandler
-    {0xa013, bcall<&Bios::setjmp>},
-    {0xa014, bcall<&Bios::longjmp>},
-    {0xa015, bcall<&Bios::strcat>},
-    {0xa019, bcall<&Bios::strcpy>},
-    {0xa028, bcall<&Bios::bzero>},
-    {0xa02a, bcall<&Bios::memcpy>},
-    {0xa02b, bcall<&Bios::memset>},
-    {0xa039, bcall<&Bios::InitHeap>},
-    {0xa03f, bcall<&Bios::printf>},
-    {0xa044, bcall<&Bios::noop>},           // FlushCache
-    {0xa070, bcall<&Bios::noop_return<0>>}, // InitBackupUnit
-    {0xa072, bcall<&Bios::noop>},
-    {0xa09f, bcall<&Bios::noop>}, // SetMemSize
+struct BiosCall {
+    consteval BiosCall(bios_call_result (*fn)(Bios& bios, R3000& emu),
+                       std::string_view name1,
+                       std::string_view name2 = "")
+    {
+        this->fn = fn;
+        this->name = name2.empty() ? name1 : name2;
+    }
 
-    {0xb007, bcall<&Bios::deliverEvent>},
-    {0xb008, bcall<&Bios::openEvent>},
-    {0xb009, bcall<&Bios::closeEvent>},
-    {0xb00a, bcall<&Bios::waitEvent>},
-    {0xb00b, bcall<&Bios::testEvent>},
-    {0xb00c, bcall<&Bios::enableEvent>},
-    {0xb00d, bcall<&Bios::disableEvent>},
-    {0xb019, bcall<&Bios::HookEntryInt>},
-    {0xb017, bcall<&Bios::returnFromException>},
-    {0xb032, bcall<&Bios::noop_return<-5>>}, // open
-    {0xb033, bcall<&Bios::noop_return<-1>>}, // lseek
-    {0xb034, bcall<&Bios::noop_return<-1>>}, // read
-    {0xb035, bcall<&Bios::noop_return<-1>>}, // write
-    {0xb036, bcall<&Bios::noop_return<0>>},  // close
-    {0xb03f, bcall<&Bios::puts>},
-    {0xb04a, bcall<&Bios::noop_return<1>>},               // InitCard
-    {0xb04b, bcall<&Bios::noop_return<1>>},               // StartCard
-    {0xb056, bcall<&Bios::noop_return<B0TableLocation>>}, // getB0Table
-    {0xb057, bcall<&Bios::noop_return<C0TableLocation>>}, // getC0Table
-    {0xb05b, bcall<&Bios::noop>},
+    bios_call_result (*fn)(Bios& bios, R3000& emu);
+    std::string_view name;
+};
 
-    {0xc00a, bcall<&Bios::setTimerAutoAck>},
+#define BCALL(name, ...) {bcall<&Bios::name>, #name, __VA_ARGS__}
+
+std::unordered_map<uint32_t, BiosCall> const bios_fns = {
+    {0xa00b, BCALL(noop_return<BuildIdLocation>, "OBHandler")},
+    {0xa013, BCALL(setjmp)},
+    {0xa014, BCALL(longjmp)},
+    {0xa015, BCALL(strcat)},
+    {0xa019, BCALL(strcpy)},
+    {0xa028, BCALL(bzero)},
+    {0xa02a, BCALL(memcpy)},
+    {0xa02b, BCALL(memset)},
+    {0xa039, BCALL(InitHeap)},
+    {0xa03f, BCALL(printf)},
+    {0xa044, BCALL(noop, "FlushCache")},
+    {0xa070, BCALL(noop_return<0>, "InitBackupUnit")},
+    {0xa071, BCALL(noop, "initCDRom")},
+    {0xa072, BCALL(noop, "deinitCDRom")},
+    {0xa09f, BCALL(noop, "SetMemSize")},
+
+    {0xb007, BCALL(deliverEvent)},
+    {0xb008, BCALL(openEvent)},
+    {0xb009, BCALL(closeEvent)},
+    {0xb00a, BCALL(waitEvent)},
+    {0xb00b, BCALL(testEvent)},
+    {0xb00c, BCALL(enableEvent)},
+    {0xb00d, BCALL(disableEvent)},
+    {0xb019, BCALL(HookEntryInt)},
+    {0xb017, BCALL(returnFromException)},
+    {0xb032, BCALL(noop_return<-5>, "open")},
+    {0xb033, BCALL(noop_return<-1>, "lseek")},
+    {0xb034, BCALL(noop_return<-1>, "read")},
+    {0xb035, BCALL(noop_return<-1>, "write")},
+    {0xb036, BCALL(noop_return<0>, "close")},
+    {0xb03f, BCALL(puts)},
+    {0xb04a, BCALL(noop_return<1>, "InitCard")},
+    {0xb04b, BCALL(noop_return<1>, "StartCard")},
+    {0xb056, BCALL(noop_return<B0TableLocation>, "getB0Table")},
+    {0xb057, BCALL(noop_return<C0TableLocation>, "getC0Table")},
+    {0xb05b, BCALL(noop, "setSIO0AutoAck")},
+
+    {0xc00a, BCALL(setTimerAutoAck)},
 };
 
 } // namespace
@@ -147,7 +163,7 @@ void Bios::run_bios_fn(R3000& emu, uint32_t group)
         throw std::exception{};
     }
 
-    auto const result = it->second(*this, emu);
+    auto const result = it->second.fn(*this, emu);
 
     result.visit(Visitor{
         [&](uint32_t r) {

@@ -53,7 +53,7 @@ public:
     void deliverEvent(R3000& emu, uint32_t clazz, uint32_t spec);
     uint32_t openEvent(uint32_t clazz, uint32_t spec, uint32_t mode, uint32_t handler);
     int32_t closeEvent(uint32_t event);
-    int32_t waitEvent(uint32_t event);
+    int32_t waitEvent(R3000& emu, uint32_t event);
     int32_t testEvent(uint32_t event);
     int32_t enableEvent(uint32_t event);
     int32_t disableEvent(uint32_t event);
