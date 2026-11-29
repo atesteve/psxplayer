@@ -73,7 +73,9 @@ void UpseModule::run()
             if (!success) {
                 toggle_pause();
             }
-        } else if (_state == State::Seeking && _player->seek_done()) {
+        }
+
+        if (_state == State::Seeking && _player->seek_done()) {
             set_state(_paused ? State::Paused : State::Playing);
             slow_timer_fired();
         }
