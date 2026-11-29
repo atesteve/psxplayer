@@ -41,12 +41,17 @@ void UpseModule::run()
 
     std::vector<int16_t> buf;
     int64_t n;
-    buf.resize(4096);
+    // The buffer is quite large because the emulator isn't capable of returning during a soft call,
+    // so it keeps running and producing potentially more samples than requested. If the playback
+    // speed is very slow, the SPU produces way more samples per clock cycle than normal, in some
+    // games that could be several tens or hundreds of milliseconds for a single soft call. If the
+    // buffer runs out, it doesn't crash, but there will be gaps in the synthetised audio.
+    buf.resize(32768);
 
     while (!_shutdown) {
         if (_player && (_state == State::Playing || _state == State::Seeking)) {
 
-            n = _player->render_audio(buf, _state == State::Seeking ? 0 : buf.size() / 4);
+            n = _player->render_audio(buf, 2048);
 
             if (auto const current_seek = _player->tell_seek();
                 current_seek < _player->get_duration()
