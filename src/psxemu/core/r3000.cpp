@@ -107,13 +107,13 @@ struct R3000Core<c>::Private {
     void handle_longjmp(auto&& fn, auto&& handle_longjmp_fn);
     uint64_t run_returnFromException();
 
-    void set_branch_target(r3000_ptr_t target, bool link, bool conditional);
+    void set_branch_target(r3000_ptr_t target, bool link, bool unconditional);
 
     uint64_t run_r_inst(uint32_t function, uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
     uint64_t run_bcond_inst(uint32_t function, uint32_t rs, uint32_t offset);
     uint64_t run_cop0_inst(uint32_t function, uint32_t rt, uint32_t rd);
     uint64_t run_ij_inst(uint32_t opcode, uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    void run_branch(uint32_t offset);
+    void run_branch(uint32_t offset, bool unconditional);
 
     uint64_t run_r_sll(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
     uint64_t run_r_srl(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
@@ -223,7 +223,7 @@ struct R3000Core<c>::Private {
         int count = 0;
         r3000_ptr_t target{};
         bool link{};
-        bool conditional{};
+        bool unconditional{};
     };
 
     void load_slot_tick()
@@ -254,8 +254,8 @@ struct R3000Core<c>::Private {
         branch_slot.count--;
         bool idle_jump = false;
         if (branch_slot.count == 0) {
-            // An idle jump is a jump to itself.
-            idle_jump = !branch_slot.conditional && branch_slot.target == core.pc - 8;
+            // An idle jump is an unconditional jump to itself.
+            idle_jump = branch_slot.unconditional && branch_slot.target == core.pc - 8;
             core.pc = branch_slot.target;
             if (branch_slot.link && jal_hook) {
                 jal_hook(parent);
@@ -303,7 +303,7 @@ struct R3000Core<c>::Private {
 };
 
 template<R3000CoreConfig c>
-void R3000Core<c>::Private::set_branch_target(r3000_ptr_t target, bool link, bool conditional)
+void R3000Core<c>::Private::set_branch_target(r3000_ptr_t target, bool link, bool unconditional)
 {
     if (branch_slot.count > 0) {
         return;
@@ -311,7 +311,7 @@ void R3000Core<c>::Private::set_branch_target(r3000_ptr_t target, bool link, boo
     branch_slot.count = 2;
     branch_slot.target = target;
     branch_slot.link = link;
-    branch_slot.conditional = conditional;
+    branch_slot.unconditional = unconditional;
 }
 
 template<R3000CoreConfig c>
@@ -614,11 +614,11 @@ uint64_t R3000Core<c>::Private::run_ij_inst(uint32_t opcode,
 }
 
 template<R3000CoreConfig c>
-void R3000Core<c>::Private::run_branch(uint32_t offset)
+void R3000Core<c>::Private::run_branch(uint32_t offset, bool unconditional)
 {
     int32_t signed_offset = sign_extend_16(offset);
     signed_offset <<= 2;
-    set_branch_target(core.pc + signed_offset, false, true);
+    set_branch_target(core.pc + signed_offset, false, unconditional);
 }
 
 
@@ -669,7 +669,7 @@ uint64_t R3000Core<c>::Private::run_r_srav(uint32_t rs, uint32_t rt, uint32_t rd
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_r_jr(uint32_t rs, uint32_t, uint32_t, uint32_t)
 {
-    set_branch_target(core.gpr.r[rs], false, false);
+    set_branch_target(core.gpr.r[rs], false, true);
     return 1;
 }
 
@@ -679,7 +679,7 @@ uint64_t R3000Core<c>::Private::run_r_jalr(uint32_t rs, uint32_t, uint32_t rd, u
     // TODO: this instruction traps immediately when core.gpr.r[rs] is an invalid address, and not
     // after the delay slot is executed like other branch instructions.
     core.gpr.r[rd] = core.pc + sizeof(uint32_t);
-    set_branch_target(core.gpr.r[rs], true, false);
+    set_branch_target(core.gpr.r[rs], true, true);
     return 1;
 }
 
@@ -875,7 +875,7 @@ uint64_t R3000Core<c>::Private::run_bcond_bltz(uint32_t rs, uint32_t offset, boo
 {
     int32_t const signed_rs = core.gpr.r[rs];
     if (signed_rs < 0) {
-        run_branch(offset);
+        run_branch(offset, false);
     }
     if (link) {
         core.gpr.n.ra = core.pc + sizeof(uint32_t);
@@ -888,7 +888,7 @@ uint64_t R3000Core<c>::Private::run_bcond_bgez(uint32_t rs, uint32_t offset, boo
 {
     int32_t const signed_rs = core.gpr.r[rs];
     if (signed_rs >= 0) {
-        run_branch(offset);
+        run_branch(offset, rs == 0);
     }
     if (link) {
         core.gpr.n.ra = core.pc + sizeof(uint32_t);
@@ -928,7 +928,7 @@ template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_j(uint32_t, uint32_t, uint32_t, uint32_t target)
 {
     auto const target_addr = (core.pc & 0xfc000000u) | (target << 2);
-    set_branch_target(target_addr, false, false);
+    set_branch_target(target_addr, false, true);
     return 1;
 }
 
@@ -937,7 +937,7 @@ uint64_t R3000Core<c>::Private::run_ij_jal(uint32_t, uint32_t, uint32_t, uint32_
 {
     core.gpr.n.ra = core.pc + sizeof(uint32_t);
     auto const target_addr = (core.pc & 0xfc000000u) | (target << 2);
-    set_branch_target(target_addr, true, false);
+    set_branch_target(target_addr, true, true);
     return 1;
 }
 
@@ -945,7 +945,7 @@ template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_beq(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
     if (core.gpr.r[rs] == core.gpr.r[rt]) {
-        run_branch(imm);
+        run_branch(imm, rs == rt);
     }
     return 1;
 }
@@ -954,7 +954,7 @@ template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_bne(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
     if (core.gpr.r[rs] != core.gpr.r[rt]) {
-        run_branch(imm);
+        run_branch(imm, false);
     }
     return 1;
 }
@@ -964,7 +964,7 @@ uint64_t R3000Core<c>::Private::run_ij_blez(uint32_t rs, uint32_t, uint32_t imm,
 {
     int32_t const signed_rs = core.gpr.r[rs];
     if (signed_rs <= 0) {
-        run_branch(imm);
+        run_branch(imm, rs == 0);
     }
     return 1;
 }
@@ -974,7 +974,7 @@ uint64_t R3000Core<c>::Private::run_ij_bgtz(uint32_t rs, uint32_t, uint32_t imm,
 {
     int32_t const signed_rs = core.gpr.r[rs];
     if (signed_rs > 0) {
-        run_branch(imm);
+        run_branch(imm, false);
     }
     return 1;
 }
