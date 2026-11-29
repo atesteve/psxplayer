@@ -23,7 +23,10 @@ public:
     SnapshotBuffer take_snapshot();
     void restore_snapshot(SnapshotBuffer const& snapshot);
 
-    auto get_duration() const { return _duration; }
+    std::chrono::milliseconds get_duration() const
+    {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(_duration);
+    }
 
     std::chrono::milliseconds tell_seek() const;
     void seek(std::chrono::milliseconds pos);
@@ -47,6 +50,8 @@ public:
 
     std::vector<ChannelInformation> get_channel_information();
 
+    void set_endless_play(bool endless_play) { _endless_play = endless_play; }
+
 private:
     explicit PsxPlayer() = default;
 
@@ -60,13 +65,14 @@ private:
     };
 
     std::unique_ptr<R3000> _emu;
-    std::chrono::milliseconds _duration;
-    std::chrono::milliseconds _fadeout_length;
-    std::chrono::milliseconds _pos{};
+    std::chrono::microseconds _duration;
+    std::chrono::microseconds _fadeout_start;
+    std::chrono::microseconds _pos{};
     std::unordered_map<std::string, std::string> _tags;
     R3000::Control* _control{};
     std::unique_ptr<ChannelMapper> _mapper{};
     std::vector<ChannelControl> _channel_control{};
+    bool _endless_play{};
 
     struct Freq {
         std::optional<double> _value;

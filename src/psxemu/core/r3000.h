@@ -453,10 +453,10 @@ struct R3000 {
     virtual size_t render_audio(std::span<int16_t> output,
                                 size_t n_samples,
                                 std::chrono::milliseconds max_runtime) = 0;
-    virtual void fast_forward(std::chrono::milliseconds pos,
+    virtual void fast_forward(std::chrono::microseconds pos,
                               std::chrono::milliseconds max_runtime) = 0;
 
-    virtual std::chrono::milliseconds tell_seek() const = 0;
+    virtual std::chrono::microseconds tell_seek() const = 0;
 
     virtual void take_snapshot(SnapshotSerializer& serializer) = 0;
     virtual void restore_snapshot(SnapshotDeserializer& deserializer) = 0;

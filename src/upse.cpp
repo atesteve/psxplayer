@@ -135,6 +135,7 @@ void UpseModule::load_file(QString const& file_name)
 
     _player = std::move(*new_player);
     _player->set_playback_speed(_speed);
+    _player->set_endless_play(_endless_play);
 
     take_snapshot();
 
@@ -208,7 +209,8 @@ void UpseModule::set_channel_vol(int ch, float vol)
 
 void UpseModule::set_endless_play(bool nonstop)
 {
-    //_control.input.endless_play = nonstop;
+    _endless_play = nonstop;
+    _player->set_endless_play(nonstop);
 }
 
 void UpseModule::shutdown()

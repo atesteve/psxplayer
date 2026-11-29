@@ -10,6 +10,7 @@
 #include <optional>
 
 using namespace std::literals;
+using namespace std::chrono;
 
 namespace {
 
@@ -37,8 +38,8 @@ std::expected<std::unique_ptr<PsxPlayer>, std::string> PsxPlayer::build(std::fil
     std::unique_ptr<PsxPlayer> ret{new PsxPlayer};
     ret->_emu = R3000::build();
     ret->_emu->init(*psf);
-    ret->_duration = psf->get_length();
-    ret->_fadeout_length = psf->get_fadeout_length();
+    ret->_fadeout_start = psf->get_length();
+    ret->_duration = ret->_fadeout_start + psf->get_fadeout_length();
     ret->_tags = std::move(psf->tags);
     ret->_control = ret->_emu->get_control();
     ret->_mapper = ChannelMapper::build(ret->_emu.get(),
@@ -64,7 +65,11 @@ std::expected<std::unique_ptr<PsxPlayer>, std::string> PsxPlayer::build(std::fil
 
 int64_t PsxPlayer::render_audio(std::span<int16_t> output, size_t n_samples)
 {
-    if (_emu->tell_seek() < _pos) {
+    auto const seek = _emu->tell_seek();
+
+    if (!_endless_play && seek >= _duration) {
+        return -1;
+    } else if (seek < _pos) {
         ScopeGuard restore_playback_speed{[prev_speed = _control->playback_speed, this] {
             _control->playback_speed = prev_speed;
         }};
@@ -73,9 +78,29 @@ int64_t PsxPlayer::render_audio(std::span<int16_t> output, size_t n_samples)
         return 0;
     }
 
-    auto const ret = _emu->render_audio(output, n_samples, 50ms);
+    auto const n_rendered = _emu->render_audio(output, n_samples, 50ms);
     _pos = _emu->tell_seek();
-    return ret;
+
+    if (!_endless_play && _pos > _fadeout_start) {
+        auto const start_p = seek >= _fadeout_start
+            ? 0uz
+            : (((_fadeout_start - seek).count() * n_rendered << 16) / (_pos - seek).count()) >> 16;
+        double const start_v = seek < _fadeout_start
+            ? 1.0
+            : 1.0 - double((seek - _fadeout_start).count()) / (_duration - _fadeout_start).count();
+        double const end_v = _pos >= _duration
+            ? 0.0
+            : 1.0 - double((_pos - _fadeout_start).count()) / (_duration - _fadeout_start).count();
+        double const step_v = (end_v - start_v) / (n_rendered - start_p);
+        double vol = start_v;
+        for (size_t i = start_p; i < n_rendered; i++) {
+            output[i * 2] *= vol;
+            output[i * 2 + 1] *= vol;
+            vol += step_v;
+        }
+    }
+
+    return n_rendered;
 }
 
 SnapshotBuffer PsxPlayer::take_snapshot()
@@ -101,12 +126,12 @@ void PsxPlayer::restore_snapshot(SnapshotBuffer const& snapshot)
     update_mapped_channels();
 }
 
-std::chrono::milliseconds PsxPlayer::tell_seek() const
+milliseconds PsxPlayer::tell_seek() const
 {
-    return _emu->tell_seek();
+    return duration_cast<milliseconds>(_emu->tell_seek());
 }
 
-void PsxPlayer::seek(std::chrono::milliseconds pos)
+void PsxPlayer::seek(milliseconds pos)
 {
     _pos = pos;
 }
@@ -193,10 +218,9 @@ double PsxPlayer::get_sample_frequency(R3000::Sample const* sample, uint64_t key
     }
     if (!freq._future.valid()) {
         freq._future = std::async(std::launch::async, [this, sample, key] -> double {
-            return find_sample_freq(
-                sample,
-                _sample_freq_mutex,
-                fmt::format("{:#x}, {:#x}", uint32_t(key << 1), key >> 31));
+            return find_sample_freq(sample,
+                                    _sample_freq_mutex,
+                                    fmt::format("{:#x}, {:#x}", uint32_t(key << 1), key >> 31));
         });
     }
     auto const future_state = freq._future.wait_for(0s);

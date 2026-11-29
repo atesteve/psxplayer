@@ -185,7 +185,7 @@ struct R3000Core<c>::Private {
     size_t render_audio(std::span<int16_t> output,
                         size_t n_samples,
                         std::chrono::milliseconds max_runtime);
-    void fast_forward(std::chrono::milliseconds pos, std::chrono::milliseconds max_runtime);
+    void fast_forward(std::chrono::microseconds pos, std::chrono::milliseconds max_runtime);
 
     template<std::integral Int>
     void check_alignment(r3000_ptr_t addr, AccessType rw) const
@@ -1239,11 +1239,11 @@ size_t R3000Core<c>::Private::render_audio(std::span<int16_t> output,
 }
 
 template<R3000CoreConfig c>
-void R3000Core<c>::Private::fast_forward(std::chrono::milliseconds pos,
+void R3000Core<c>::Private::fast_forward(std::chrono::microseconds pos,
                                          std::chrono::milliseconds max_runtime)
 {
     auto const timeout = std::chrono::steady_clock::now() + max_runtime;
-    auto const clk_target = (pos.count() * CPU_FREQ) / 1000;
+    auto const clk_target = (pos.count() * CPU_FREQ) / 1000000;
 
     Private::HWAlignmentCheck::enable();
     ScopeGuard align_check_guard{[] { Private::HWAlignmentCheck::disable(); }};
@@ -1455,16 +1455,16 @@ size_t R3000Core<c>::render_audio(std::span<int16_t> output,
 }
 
 template<R3000CoreConfig c>
-void R3000Core<c>::fast_forward(std::chrono::milliseconds pos,
+void R3000Core<c>::fast_forward(std::chrono::microseconds pos,
                                 std::chrono::milliseconds max_runtime)
 {
     return p->fast_forward(pos, max_runtime);
 }
 
 template<R3000CoreConfig c>
-std::chrono::milliseconds R3000Core<c>::tell_seek() const
+std::chrono::microseconds R3000Core<c>::tell_seek() const
 {
-    return std::chrono::milliseconds{(p->timing.get_clock() * 1000) / CPU_FREQ};
+    return std::chrono::microseconds{(p->timing.get_clock() * 1000000) / CPU_FREQ};
 }
 
 template<R3000CoreConfig c>

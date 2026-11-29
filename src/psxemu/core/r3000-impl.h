@@ -51,10 +51,10 @@ public:
     size_t render_audio(std::span<int16_t> output,
                         size_t n_samples,
                         std::chrono::milliseconds max_runtime) override;
-    void fast_forward(std::chrono::milliseconds pos,
+    void fast_forward(std::chrono::microseconds pos,
                       std::chrono::milliseconds max_runtime) override;
 
-    std::chrono::milliseconds tell_seek() const override;
+    std::chrono::microseconds tell_seek() const override;
 
     void take_snapshot(SnapshotSerializer& serializer);
     void restore_snapshot(SnapshotDeserializer& deserializer);

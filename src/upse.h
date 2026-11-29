@@ -71,6 +71,7 @@ private:
     int _stopped_cycles{};
     QTimer _slow_timer;
     QTimer _fast_timer;
+    bool _endless_play{};
 
     std::vector<std::pair<std::chrono::milliseconds, SnapshotBuffer>> _snapshots;
 };
