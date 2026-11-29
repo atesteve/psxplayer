@@ -4,7 +4,7 @@
 #pragma once
 
 #include "ui_main-window.h"
-#include "upse.h"
+#include "player-controller.h"
 #include "channel-widget.h"
 
 #include <QTimer>
@@ -37,7 +37,7 @@ private:
     void changeEvent(QEvent* event) override;
 
     Ui::MainWindow _ui;
-    UpseModule _module;
+    PlayerController _module;
     QTimer _cursorTimer;
     bool _movingSlider{};
     std::vector<std::unique_ptr<ChannelWidget>> _channelWidgets;

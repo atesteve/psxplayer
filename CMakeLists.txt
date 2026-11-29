@@ -29,8 +29,8 @@ set(TARGET_SRC
   src/benchmark.h
   src/main-window.cpp
   src/main-window.h
-  src/upse.cpp
-  src/upse.h
+  src/player-controller.cpp
+  src/player-controller.h
   src/audio.cpp
   src/audio.h
   src/slider-mouse-events.cpp

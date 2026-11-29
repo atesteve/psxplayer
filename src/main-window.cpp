@@ -141,12 +141,12 @@ void MainWindow::create_channels(int number_of_channels)
 
         QObject::connect(
             widget.get(), &ChannelWidget::volumeChanged, this, [this, ch = i](float value) {
-                QMetaObject::invokeMethod(&_module, &UpseModule::set_channel_vol, ch, value);
+                QMetaObject::invokeMethod(&_module, &PlayerController::set_channel_vol, ch, value);
             });
 
         QObject::connect(
             widget.get(), &ChannelWidget::muteChanged, this, [this, ch = i](bool muted) {
-                QMetaObject::invokeMethod(&_module, &UpseModule::mute_channel, ch, muted);
+                QMetaObject::invokeMethod(&_module, &PlayerController::mute_channel, ch, muted);
                 _channelWidgets[ch]->setDisabled(muted);
                 if (muted) {
                     _channelWidgets[ch]->blockSignals(true);
@@ -186,11 +186,12 @@ void MainWindow::create_channels(int number_of_channels)
 
 void MainWindow::connect_module_signals()
 {
-    QObject::connect(_ui.seekSlider, &QSlider::valueChanged, &_module, &UpseModule::seek);
-    QObject::connect(_ui.playButton, &QPushButton::clicked, &_module, &UpseModule::toggle_pause);
-    QObject::connect(_ui.stopButton, &QPushButton::clicked, &_module, &UpseModule::stop);
+    QObject::connect(_ui.seekSlider, &QSlider::valueChanged, &_module, &PlayerController::seek);
     QObject::connect(
-        _ui.endlessButton, &QPushButton::toggled, &_module, &UpseModule::set_endless_play);
+        _ui.playButton, &QPushButton::clicked, &_module, &PlayerController::toggle_pause);
+    QObject::connect(_ui.stopButton, &QPushButton::clicked, &_module, &PlayerController::stop);
+    QObject::connect(
+        _ui.endlessButton, &QPushButton::toggled, &_module, &PlayerController::set_endless_play);
 
     QObject::connect(_ui.speedSlider, &QSlider::valueChanged, [this](int position) {
         position *= 5;
@@ -200,12 +201,12 @@ void MainWindow::connect_module_signals()
         float const multiplier = position / 100.f;
         _ui.seekSlider->setSingleStep(5000 * multiplier);
 
-        QMetaObject::invokeMethod(&_module, &UpseModule::set_speed, multiplier);
+        QMetaObject::invokeMethod(&_module, &PlayerController::set_speed, multiplier);
     });
 
     QObject::connect(
-        &_module, &UpseModule::total_time_changed, this, &MainWindow::total_time_changed);
-    QObject::connect(&_module, &UpseModule::seek_changed, this, &MainWindow::seek_changed);
+        &_module, &PlayerController::total_time_changed, this, &MainWindow::total_time_changed);
+    QObject::connect(&_module, &PlayerController::seek_changed, this, &MainWindow::seek_changed);
 
     static auto const set_all_disabled = [](this auto&& self, QObject* o, bool disabled) -> void {
         if (auto* widget = dynamic_cast<QWidget*>(o)) {
@@ -216,8 +217,8 @@ void MainWindow::connect_module_signals()
         }
     };
 
-    using State = UpseModule::State;
-    QObject::connect(&_module, &UpseModule::state_changed, this, [this](State new_state) {
+    using State = PlayerController::State;
+    QObject::connect(&_module, &PlayerController::state_changed, this, [this](State new_state) {
         if (new_state == State::Unloaded) {
             set_all_disabled(_ui.seekContainer, true);
             set_all_disabled(_ui.controlsContainer, true);
@@ -258,11 +259,13 @@ void MainWindow::connect_module_signals()
         }
     });
 
-    QObject::connect(
-        &_module, &UpseModule::sound_level_changed, _ui.soundMeterBar, &SoundMeterBar::set_level);
+    QObject::connect(&_module,
+                     &PlayerController::sound_level_changed,
+                     _ui.soundMeterBar,
+                     &SoundMeterBar::set_level);
 
     QObject::connect(&_module,
-                     &UpseModule::channel_sound_level_changed,
+                     &PlayerController::channel_sound_level_changed,
                      this,
                      [this](size_t channel, float l, float r) {
                          if (channel >= _channelWidgets.size()) {
@@ -272,7 +275,7 @@ void MainWindow::connect_module_signals()
                      });
 
     QObject::connect(&_module,
-                     &UpseModule::channel_frequency_changed,
+                     &PlayerController::channel_frequency_changed,
                      this,
                      [this](size_t channel, double freq) {
                          if (channel >= _channelWidgets.size()) {
@@ -281,14 +284,15 @@ void MainWindow::connect_module_signals()
                          _channelWidgets[channel]->setFrequency(freq);
                      });
 
-    QObject::connect(&_module, &UpseModule::channel_fired, this, [this](size_t channel) {
+    QObject::connect(&_module, &PlayerController::channel_fired, this, [this](size_t channel) {
         if (channel >= _channelWidgets.size()) {
             return;
         }
         _channelWidgets[channel]->channelFired();
     });
 
-    QObject::connect(&_module, &UpseModule::supported_channels, this, &MainWindow::create_channels);
+    QObject::connect(
+        &_module, &PlayerController::supported_channels, this, &MainWindow::create_channels);
 }
 
 void MainWindow::load_file(QString const& file_name)
@@ -296,8 +300,10 @@ void MainWindow::load_file(QString const& file_name)
     this->setWindowTitle(QString::fromStdString(
         std::filesystem::path{file_name.toStdString()}.filename().string() + " - PSXPlayer"));
 
-    QMetaObject::invokeMethod(
-        &_module, &UpseModule::load_file, Qt::ConnectionType::BlockingQueuedConnection, file_name);
+    QMetaObject::invokeMethod(&_module,
+                              &PlayerController::load_file,
+                              Qt::ConnectionType::BlockingQueuedConnection,
+                              file_name);
 
     if (!_module) {
         QMessageBox::critical(this, "Cannot open file", "Cannot open file");
@@ -360,6 +366,6 @@ void MainWindow::changeEvent(QEvent* event)
 
 MainWindow::~MainWindow()
 {
-    QMetaObject::invokeMethod(&_module, &UpseModule::shutdown);
+    QMetaObject::invokeMethod(&_module, &PlayerController::shutdown);
     _module.wait();
 }

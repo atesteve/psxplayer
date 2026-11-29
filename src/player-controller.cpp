@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Aitor Esteve Alvarado
 // SPDX-License-Identifier: GPL-3.0-only
 
-#include "upse.h"
+#include "player-controller.h"
 
 #include <fmt/format.h>
 
@@ -20,22 +20,22 @@ constexpr auto SNAPSHOT_INTERVAL = 15s;
 
 } // namespace
 
-UpseModule::UpseModule(QObject* parent)
+PlayerController::PlayerController(QObject* parent)
     : QThread{parent}
 {
     this->moveToThread(this);
     _slow_timer.moveToThread(this);
     _fast_timer.moveToThread(this);
 
-    QObject::connect(&_slow_timer, &QTimer::timeout, this, &UpseModule::slow_timer_fired);
+    QObject::connect(&_slow_timer, &QTimer::timeout, this, &PlayerController::slow_timer_fired);
     _slow_timer.setSingleShot(false);
-    QObject::connect(&_fast_timer, &QTimer::timeout, this, &UpseModule::fast_timer_fired);
+    QObject::connect(&_fast_timer, &QTimer::timeout, this, &PlayerController::fast_timer_fired);
     _fast_timer.setSingleShot(false);
 }
 
-void UpseModule::run()
+void PlayerController::run()
 {
-    QThread::currentThread()->setObjectName("UpseModule");
+    QThread::currentThread()->setObjectName("PlayerController");
     emit state_changed(_state);
     _slow_timer.start(500);
 
@@ -92,7 +92,7 @@ void UpseModule::run()
     _fast_timer.stop();
 }
 
-void UpseModule::take_snapshot()
+void PlayerController::take_snapshot()
 {
     auto const current_seek = _player->tell_seek();
     auto& emplaced = _snapshots.emplace_back();
@@ -100,7 +100,7 @@ void UpseModule::take_snapshot()
     emplaced.second = _player->take_snapshot();
 }
 
-void UpseModule::seek(int pos)
+void PlayerController::seek(int pos)
 {
     if (!_player) {
         return;
@@ -124,7 +124,7 @@ void UpseModule::seek(int pos)
     set_state(State::Seeking);
 }
 
-void UpseModule::load_file(QString const& file_name)
+void PlayerController::load_file(QString const& file_name)
 {
     _audio.stop();
 
@@ -155,7 +155,7 @@ void UpseModule::load_file(QString const& file_name)
     emit seek_changed(0ms);
 }
 
-void UpseModule::toggle_pause()
+void PlayerController::toggle_pause()
 {
     if (!_player) {
         return;
@@ -183,7 +183,7 @@ void UpseModule::toggle_pause()
     }
 }
 
-void UpseModule::stop()
+void PlayerController::stop()
 {
     if (!_player) {
         return;
@@ -194,7 +194,7 @@ void UpseModule::stop()
     _paused = true;
 }
 
-void UpseModule::set_speed(float speed)
+void PlayerController::set_speed(float speed)
 {
     _speed = speed;
     if (_player) {
@@ -202,14 +202,14 @@ void UpseModule::set_speed(float speed)
     }
 }
 
-void UpseModule::mute_channel(int ch, bool muted)
+void PlayerController::mute_channel(int ch, bool muted)
 {
     if (_player) {
         _player->mute_channel(ch, muted);
     }
 }
 
-void UpseModule::set_channel_vol(int ch, float vol)
+void PlayerController::set_channel_vol(int ch, float vol)
 {
     if (_player) {
         vol = vol * vol * vol;
@@ -217,7 +217,7 @@ void UpseModule::set_channel_vol(int ch, float vol)
     }
 }
 
-void UpseModule::set_endless_play(bool nonstop)
+void PlayerController::set_endless_play(bool nonstop)
 {
     _endless_play = nonstop;
     if (_player) {
@@ -225,12 +225,12 @@ void UpseModule::set_endless_play(bool nonstop)
     }
 }
 
-void UpseModule::shutdown()
+void PlayerController::shutdown()
 {
     _shutdown = true;
 }
 
-void UpseModule::set_state(State new_state)
+void PlayerController::set_state(State new_state)
 {
     if (new_state == State::Playing) {
         _audio.start();
@@ -249,7 +249,7 @@ void UpseModule::set_state(State new_state)
     }
 }
 
-void UpseModule::slow_timer_fired()
+void PlayerController::slow_timer_fired()
 {
     if (_state != State::Playing && _stopped_cycles > 2) {
         _fast_timer.stop();
@@ -262,7 +262,7 @@ void UpseModule::slow_timer_fired()
     emit seek_changed(_player->tell_seek());
 }
 
-void UpseModule::fast_timer_fired()
+void PlayerController::fast_timer_fired()
 {
     auto const compute_rms = [](auto&& buf) -> double {
         if (std::size(buf) == 0) {

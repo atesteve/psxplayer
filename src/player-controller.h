@@ -13,7 +13,7 @@
 #include <chrono>
 #include <vector>
 
-class UpseModule : public QThread {
+class PlayerController : public QThread {
     Q_OBJECT
 
 public:
@@ -25,8 +25,8 @@ public:
         Seeking,
     };
 
-    explicit UpseModule(QObject* parent = nullptr);
-    ~UpseModule() = default;
+    explicit PlayerController(QObject* parent = nullptr);
+    ~PlayerController() = default;
 
     void run() override;
 
