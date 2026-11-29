@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Aitor Esteve Alvarado
 // SPDX-License-Identifier: GPL-3.0-only
 
-#include "adpcm.h"
+#include "sample-frequency.h"
 
 #include <fftw3.h>
 #include <fmt/format.h>

@@ -44,6 +44,8 @@ set(TARGET_SRC
   src/square-button.h
   src/psx-player.cpp
   src/psx-player.h
+  src/sample-frequency.cpp
+  src/sample-frequency.h
   src/channel-mapper/channel-mapper.cpp
   src/channel-mapper/channel-mapper.h
   src/channel-mapper/null-mapper.h
@@ -73,8 +75,6 @@ set(TARGET_SRC
   src/psxemu/bios/bios.h
   src/psxemu/dma/dma.cpp
   src/psxemu/dma/dma.h
-  src/psxemu/spu/adpcm.cpp
-  src/psxemu/spu/adpcm.h
   src/psxemu/spu/spu.cpp
   src/psxemu/spu/spu.h
   src/psxemu/spu/gauss.h

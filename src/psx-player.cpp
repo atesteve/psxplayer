@@ -3,7 +3,7 @@
 #include "psf/psf.h"
 #include "util/util.h"
 #include "channel-mapper/channel-mapper.h"
-#include "psxemu/spu/adpcm.h"
+#include "sample-frequency.h"
 
 #include <fmt/format.h>
 
