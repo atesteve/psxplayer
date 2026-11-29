@@ -162,6 +162,12 @@ void PsxPlayer::mute_channel(size_t n, bool muted)
     update_mapped_channels();
 }
 
+void PsxPlayer::set_channel_vol(size_t n, float vol)
+{
+    _channel_control[n].volume = vol;
+    update_mapped_channels();
+}
+
 auto PsxPlayer::get_channel_information() -> std::vector<ChannelInformation>
 {
     if (!_mapper) {
@@ -193,6 +199,7 @@ void PsxPlayer::update_mapped_channels()
             continue;
         }
         ch.muted = _channel_control[logical_channel].muted;
+        ch.volume = std::ceil(_channel_control[logical_channel].volume * 32767);
     }
 }
 

@@ -358,6 +358,7 @@ struct R3000 {
         bool playing{};
         bool fire{};
         bool muted{};
+        int16_t volume{32767};
     };
 
     struct Control {

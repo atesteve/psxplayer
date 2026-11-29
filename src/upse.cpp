@@ -209,13 +209,18 @@ void UpseModule::mute_channel(int ch, bool muted)
 
 void UpseModule::set_channel_vol(int ch, float vol)
 {
-    //_channel_state[ch].vol = vol;
+    if (_player) {
+        vol = vol * vol * vol;
+        _player->set_channel_vol(ch, vol);
+    }
 }
 
 void UpseModule::set_endless_play(bool nonstop)
 {
     _endless_play = nonstop;
-    _player->set_endless_play(nonstop);
+    if (_player) {
+        _player->set_endless_play(nonstop);
+    }
 }
 
 void UpseModule::shutdown()

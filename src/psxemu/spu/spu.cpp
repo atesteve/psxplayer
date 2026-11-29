@@ -935,7 +935,7 @@ void SPU::Private::tick(uint64_t const rt_cycle, bool no_output)
     std::pair<int32_t, int32_t> reverbSum{};
 
     for (auto v = 0u; v < N_VOICES; v++) {
-        auto const sample = tick_voice(v, rt_cycle, no_output);
+        auto sample = tick_voice(v, rt_cycle, no_output);
 
         if (no_output) {
             continue;
@@ -949,6 +949,9 @@ void SPU::Private::tick(uint64_t const rt_cycle, bool no_output)
         if (cc.muted) {
             continue;
         }
+
+        sample.first = (sample.first * control->channel[v].volume) >> 15;
+        sample.second = (sample.second * control->channel[v].volume) >> 15;
 
         sum.first += sample.first;
         sum.second += sample.second;

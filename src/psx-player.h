@@ -40,6 +40,7 @@ public:
 
     size_t n_channels() const;
     void mute_channel(size_t n, bool muted);
+    void set_channel_vol(size_t n, float vol);
 
     struct ChannelInformation {
         window_t samples{};
