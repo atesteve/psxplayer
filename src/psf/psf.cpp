@@ -181,9 +181,7 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
         std::string key, value;
         get_tok(line_iss, key, '=', is_whitespace);
         get_tok(line_iss, value, '=', is_whitespace);
-        std::ranges::transform(key, key.begin(), [](char c) {
-            return std::tolower(c, locale);
-        });
+        std::ranges::transform(key, key.begin(), [](char c) { return std::tolower(c, locale); });
         auto& entry = tags[std::move(key)];
         if (entry.empty()) {
             entry = std::move(value);
@@ -258,7 +256,7 @@ std::chrono::milliseconds PSF::decode_length(std::string_view key) const
     }
 
     static constexpr auto matcher = ctre::match<
-        R"(^\s*(((?<hours>\d+):)?(?<minutes>\d+):)?(?<seconds>\d+)([,\.](?<fract>\d+))?\s*$)">;
+        R"(^\s*(((?<hours>\d+)[:;])?(?<minutes>\d+)[:;])?(?<seconds>\d+)([,\.](?<fract>\d+))?\s*$)">;
 
     if (auto const m = matcher(it->second)) {
         // clang-format off
