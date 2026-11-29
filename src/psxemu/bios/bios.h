@@ -90,8 +90,7 @@ public:
         EmuBuffer<psx_jmp_buf> unhandled_irq_farjmp{};
         std::array<int32_t, 11> irq_auto_ack{};
         std::array<int32_t, 4> timer_auto_ack{};
-        std::flat_map<uint32_t, Event> events;
-        uint32_t next_event_id = 0xa0000000;
+        std::array<Event, 16> events{};
         struct {
             Core core{};
             sr_t sr{};

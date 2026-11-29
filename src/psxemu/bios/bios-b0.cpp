@@ -61,20 +61,18 @@ enum event_spec {
 
 // clang-format on
 
-constexpr size_t MAX_EVENTS = 256; // Plenty
-
 } // namespace
 
 void Bios::deliverEvent(R3000& emu, uint32_t clazz, uint32_t spec)
 {
-    for (auto const& [event, entry] : state.events) {
-        if (entry.clazz != clazz || entry.spec != spec || entry.flags != EVENT_FLAG_ENABLED) {
+    for (auto& event : state.events) {
+        if (event.flags != EVENT_FLAG_ENABLED || event.clazz != clazz || event.spec != spec) {
             continue;
         }
-        if (entry.mode == EVENT_MODE_NO_CALLBACK) {
-            entry.flags = EVENT_FLAG_PENDING;
-        } else if (entry.mode == EVENT_MODE_CALLBACK && entry.handler) {
-            emu.soft_call(entry.handler);
+        if (event.mode == EVENT_MODE_NO_CALLBACK) {
+            event.flags = EVENT_FLAG_PENDING;
+        } else if (event.mode == EVENT_MODE_CALLBACK && event.handler) {
+            emu.soft_call(event.handler);
             return;
         }
     }
@@ -82,60 +80,86 @@ void Bios::deliverEvent(R3000& emu, uint32_t clazz, uint32_t spec)
 
 uint32_t Bios::openEvent(uint32_t clazz, uint32_t spec, uint32_t mode, uint32_t handler)
 {
-    if (state.events.size() >= MAX_EVENTS) {
+    auto const it = std::ranges::find_if(state.events,
+                                         [&](auto const& e) { return e.flags == EVENT_FLAG_FREE; });
+    if (it == state.events.cend()) {
         return -1;
     }
 
-    auto const id = state.next_event_id;
-    // Apparently some games read the returned handler as if it was a memory address, so increment
-    // the counter by 4 so at least the memory access is aligned.
-    state.next_event_id += sizeof(uint32_t);
-    state.events.emplace(id,
-                         Event{
-                             .clazz = clazz,
-                             .spec = spec,
-                             .mode = mode,
-                             .handler = handler,
-                             .flags = EVENT_FLAG_DISABLED,
-                         });
+    uint32_t const id = (it - state.events.begin()) | 0xf1000000;
+    *it = {
+        .clazz = clazz,
+        .spec = spec,
+        .mode = mode,
+        .handler = handler,
+        .flags = EVENT_FLAG_DISABLED,
+    };
     return id;
 }
 
 int32_t Bios::closeEvent(uint32_t event)
 {
-    state.events.erase(event);
+    auto const index = event & 0xf;
+    if (index >= state.events.size()) {
+        return -1;
+    }
+    state.events[index].flags = EVENT_FLAG_FREE;
     return 1;
 }
 
-int32_t Bios::waitEvent(uint32_t event)
+int32_t Bios::waitEvent(R3000& emu, uint32_t event)
 {
-    std::ignore = event;
-    return 1;
+    auto const index = event & 0xf;
+    if (index >= state.events.size()) {
+        return 0;
+    }
+
+    auto& flags = state.events[index].flags;
+
+    if (flags == EVENT_FLAG_PENDING) {
+        flags = EVENT_FLAG_ENABLED;
+        return 1;
+    }
+
+    if (flags == EVENT_FLAG_ENABLED) {
+        while (flags != EVENT_FLAG_PENDING) {
+            emu.get_timing()->fast_forward();
+        }
+        flags = EVENT_FLAG_ENABLED;
+        return 1;
+    }
+
+    return 0;
 }
 
 int32_t Bios::enableEvent(uint32_t event)
 {
-    auto const it = state.events.find(event);
-    if (it != state.events.cend()) {
-        it->second.flags = EVENT_FLAG_ENABLED;
+    auto const index = event & 0xf;
+    if (index >= state.events.size()) {
+        return -1;
     }
+    state.events[index].flags = EVENT_FLAG_ENABLED;
     return 1;
 }
 
 int32_t Bios::disableEvent(uint32_t event)
 {
-    auto const it = state.events.find(event);
-    if (it != state.events.cend()) {
-        it->second.flags = EVENT_FLAG_DISABLED;
+    auto const index = event & 0xf;
+    if (index >= state.events.size()) {
+        return -1;
     }
+    state.events[index].flags = EVENT_FLAG_DISABLED;
     return 1;
 }
 
 int32_t Bios::testEvent(uint32_t event)
 {
-    auto const it = state.events.find(event);
-    if (it != state.events.cend() && it->second.flags == EVENT_FLAG_PENDING) {
-        it->second.flags = EVENT_FLAG_ENABLED;
+    auto const index = event & 0xf;
+    if (index >= state.events.size()) {
+        return -1;
+    }
+    if (state.events[index].flags == EVENT_FLAG_PENDING) {
+        state.events[index].flags = EVENT_FLAG_ENABLED;
         return 1;
     }
     return 0;
