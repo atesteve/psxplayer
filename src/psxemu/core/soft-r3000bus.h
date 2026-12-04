@@ -12,6 +12,7 @@
 class SoftR3000Bus {
     enum class AddressType {
         RAM,
+        ROM,
         SCRPAD,
         OTHER,
     };
@@ -28,6 +29,8 @@ public:
         switch (check_address(addr)) {
         case AddressType::RAM:
             return *get_ptr<Int>(addr, _ram, 0x1fffff);
+        case AddressType::ROM:
+            return *get_ptr<const Int>(addr, _rom, 0x7ffff);
         case AddressType::SCRPAD:
             return *get_ptr<Int>(addr, _scratchpad, 0x3ff);
         case AddressType::OTHER:
@@ -46,6 +49,7 @@ public:
         case AddressType::SCRPAD:
             *get_ptr<Int>(addr, _scratchpad, 0x3ff) = value;
             return;
+        case AddressType::ROM:
         case AddressType::OTHER:
             handle_fault<Int>(addr, AccessType::WRITE, value);
             return;
@@ -66,9 +70,13 @@ private:
     static AddressType check_address(r3000_ptr_t addr)
     {
         static constexpr r3000_ptr_t ram_ranges[] = {0x00000000, 0x80000000, 0xa0000000};
+        static constexpr r3000_ptr_t rom_ranges[] = {0x1fc00000, 0x9fc00000, 0xbfc00000};
         static constexpr r3000_ptr_t scrpad_ranges[] = {0x1f800000, 0x9f800000};
         if (std::ranges::contains(ram_ranges, addr & 0xff800000)) {
             return AddressType::RAM;
+        }
+        if (std::ranges::contains(rom_ranges, addr & 0xfff80000)) {
+            return AddressType::ROM;
         }
         if (std::ranges::contains(scrpad_ranges, addr & 0xfffffc00)) {
             return AddressType::SCRPAD;
@@ -77,7 +85,7 @@ private:
     }
 
     template<std::integral Int>
-    static Int* get_ptr(r3000_ptr_t addr, uint8_t* ptr, r3000_ptr_t mask)
+    static auto* get_ptr(r3000_ptr_t addr, auto* ptr, r3000_ptr_t mask)
     {
         auto* ptr_u8 = ptr + (addr & mask);
         return reinterpret_cast<Int*>(ptr_u8);
@@ -87,4 +95,5 @@ private:
     std::unique_ptr<Private> _p;
     uint8_t* _ram;
     uint8_t* _scratchpad;
+    uint8_t const* _rom;
 };

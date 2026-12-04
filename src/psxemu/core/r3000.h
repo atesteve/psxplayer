@@ -27,6 +27,11 @@ enum class AlignmentCheck {
     HARDWARE,
 };
 
+enum class BiosMode {
+    HLE,
+    LLE,
+};
+
 enum class AccessType {
     READ,
     WRITE,
@@ -442,7 +447,6 @@ struct R3000 {
     virtual void return_from_exception() = 0;
     virtual void return_from_callback() = 0;
 
-    virtual Bios* get_bios() = 0;
     virtual DMA* get_dma() = 0;
     virtual SPU* get_spu() = 0;
     virtual TimerHandler* get_timers() = 0;

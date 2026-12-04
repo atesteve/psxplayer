@@ -23,6 +23,7 @@
 #include <stdckdint.h>
 #include <bit>
 #include <vector>
+#include <meta>
 
 using namespace std::literals;
 
@@ -62,6 +63,72 @@ uint32_t sign_extend_16(uint32_t x)
 {
     return (int16_t)x;
 }
+
+consteval std::string_view inst_name(std::string_view fn_name)
+{
+    return fn_name.substr(fn_name.find_last_of('_') + 1);
+}
+
+constexpr std::string_view get_reg_name(uint32_t n)
+{
+    static constexpr auto members =
+        define_static_array(nonstatic_data_members_of(^^GPR, std::meta::access_context::current()));
+    uint32_t i = 0;
+    template for (constexpr auto member : members)
+    {
+        if (i == n) {
+            return identifier_of(member);
+        }
+        i++;
+    }
+    return "unk";
+}
+
+void print_param(std::string_view name, uint32_t value, Core const& core, std::string_view i_name)
+{
+    if (name.starts_with('r')) {
+        fmt::print("${}({:08x})", get_reg_name(value), core.gpr.r[value]);
+    } else if (name == "shift") {
+        fmt::print("{:#x}", value);
+    } else if (name == "target") {
+        fmt::print("{:#010x}", (core.pc & 0xfc000000u) | (value << 2));
+    } else if (name == "imm") {
+        if (i_name.starts_with('b')) {
+            int32_t signed_offset = sign_extend_16(value);
+            signed_offset <<= 2;
+            auto const branch_target = core.pc + signed_offset;
+            fmt::print("{:#010x}", branch_target);
+        } else {
+            fmt::print("{:#06x}", value);
+        }
+    }
+}
+
+#define print_trace()                                                                  \
+    do {                                                                               \
+        static constexpr auto fn = std::meta::current_function();                      \
+        static constexpr auto params = define_static_array(parameters_of(fn));         \
+        if (raw_inst == 0) {                                                           \
+            fmt::println("{:08x} {:08x}: nop", core.pc - 4, raw_inst);                 \
+            break;                                                                     \
+        }                                                                              \
+        static constexpr auto name = inst_name(identifier_of(fn));                     \
+        fmt::print("{:08x} {:08x}: {:<6}", core.pc - 4, raw_inst, name);               \
+        bool print_comma = false;                                                      \
+        template for (constexpr auto param : params)                                   \
+        {                                                                              \
+            if constexpr (!has_identifier(param)) {                                    \
+                continue;                                                              \
+            } else {                                                                   \
+                if (print_comma) {                                                     \
+                    fmt::print(", ");                                                  \
+                }                                                                      \
+                print_comma = true;                                                    \
+                print_param(identifier_of(param), [:variable_of(param):], core, name); \
+            }                                                                          \
+        }                                                                              \
+        fmt::println("");                                                              \
+    } while (0)
 
 } // namespace
 
@@ -109,78 +176,78 @@ struct R3000Core<c>::Private {
 
     void set_branch_target(r3000_ptr_t target, bool link, bool unconditional);
 
-    uint64_t run_r_inst(uint32_t function, uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
+    uint64_t run_r_inst(uint32_t function, uint32_t rd, uint32_t rs, uint32_t rt, uint32_t shift);
     uint64_t run_bcond_inst(uint32_t function, uint32_t rs, uint32_t offset);
-    uint64_t run_cop0_inst(uint32_t function, uint32_t rt, uint32_t rd);
+    uint64_t run_cop0_inst(uint32_t function, uint32_t rd, uint32_t rt);
     uint64_t run_ij_inst(uint32_t opcode, uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
     void run_branch(uint32_t offset, bool unconditional);
 
-    uint64_t run_r_sll(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_srl(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_sra(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_sllv(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_srlv(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_srav(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_jr(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_jalr(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_syscall(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_break(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_mfhi(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_mthi(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_mflo(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_mtlo(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_mult(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_multu(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_div(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_divu(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_add(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_addu(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_sub(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_subu(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_and(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_or(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_xor(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_nor(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_slt(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_sltu(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
-    uint64_t run_r_unk(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t shift);
+    uint64_t run_r_sll(uint32_t rd, uint32_t, uint32_t rt, uint32_t shift);
+    uint64_t run_r_srl(uint32_t rd, uint32_t, uint32_t rt, uint32_t shift);
+    uint64_t run_r_sra(uint32_t rd, uint32_t, uint32_t rt, uint32_t shift);
+    uint64_t run_r_sllv(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_srlv(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_srav(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_jr(uint32_t, uint32_t rs, uint32_t, uint32_t);
+    uint64_t run_r_jalr(uint32_t rd, uint32_t rs, uint32_t, uint32_t);
+    uint64_t run_r_syscall(uint32_t, uint32_t, uint32_t, uint32_t);
+    uint64_t run_r_break(uint32_t, uint32_t, uint32_t, uint32_t);
+    uint64_t run_r_mfhi(uint32_t rd, uint32_t, uint32_t, uint32_t);
+    uint64_t run_r_mthi(uint32_t, uint32_t rs, uint32_t, uint32_t);
+    uint64_t run_r_mflo(uint32_t rd, uint32_t, uint32_t, uint32_t);
+    uint64_t run_r_mtlo(uint32_t, uint32_t rs, uint32_t, uint32_t);
+    uint64_t run_r_mult(uint32_t, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_multu(uint32_t, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_div(uint32_t, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_divu(uint32_t, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_add(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_addu(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_sub(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_subu(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_and(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_or(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_xor(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_nor(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_slt(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_sltu(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t);
+    uint64_t run_r_unk(uint32_t, uint32_t, uint32_t, uint32_t);
 
     uint64_t run_bcond_bltz(uint32_t rs, uint32_t offset, bool link);
     uint64_t run_bcond_bgez(uint32_t rs, uint32_t offset, bool link);
 
-    uint64_t run_cop0_mfc(uint32_t rt, uint32_t rd);
-    uint64_t run_cop0_cfc(uint32_t rt, uint32_t rd);
-    uint64_t run_cop0_mtc(uint32_t rt, uint32_t rd);
-    uint64_t run_cop0_ctc(uint32_t rt, uint32_t rd);
+    uint64_t run_cop0_mfc0(uint32_t rd, uint32_t rt);
+    uint64_t run_cop0_cfc0(uint32_t rd, uint32_t rt);
+    uint64_t run_cop0_mtc0(uint32_t rd, uint32_t rt);
+    uint64_t run_cop0_ctc0(uint32_t rd, uint32_t rt);
 
-    uint64_t run_ij_j(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_jal(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_beq(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_bne(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_blez(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_bgtz(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_addi(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_addiu(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_slti(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_sltiu(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_andi(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_ori(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_xori(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_lui(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_lb(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_lh(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_lw(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_lbu(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_lhu(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_lwl(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_lwr(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_sb(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_sh(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_sw(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_swl(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_swr(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_bios(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
-    uint64_t run_ij_unk(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t target);
+    uint64_t run_ij_j(uint32_t, uint32_t, uint32_t, uint32_t target);
+    uint64_t run_ij_jal(uint32_t, uint32_t, uint32_t, uint32_t target);
+    uint64_t run_ij_beq(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_bne(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_blez(uint32_t rs, uint32_t, uint32_t imm, uint32_t);
+    uint64_t run_ij_bgtz(uint32_t rs, uint32_t, uint32_t imm, uint32_t);
+    uint64_t run_ij_addi(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_addiu(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_slti(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_sltiu(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_andi(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_ori(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_xori(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_lui(uint32_t, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_lb(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_lh(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_lw(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_lbu(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_lhu(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_lwl(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_lwr(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_sb(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_sh(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_sw(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_swl(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_swr(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
+    uint64_t run_ij_bios(uint32_t, uint32_t, uint32_t imm, uint32_t);
+    uint64_t run_ij_unk(uint32_t, uint32_t, uint32_t, uint32_t);
 
     size_t render_audio(std::span<int16_t> output,
                         size_t n_samples,
@@ -281,15 +348,22 @@ struct R3000Core<c>::Private {
         uint32_t imask{};
     };
 
+    struct DummyBios {
+        void init(...) {}
+        void take_snapshot(...) {}
+        void restore_snapshot(...) {}
+    };
+
     using Bus =
         std::conditional_t<c.fault_check == FaultCheck::HARDWARE, MMAPR3000Bus, SoftR3000Bus>;
+    using BiosM = std::conditional_t<c.bios_mode == BiosMode::HLE, Bios, DummyBios>;
 
     Core core;
     CP0 cp0;
     load_delay_slot load_slot;
     branch_delay_slot branch_slot;
     Bus bus;
-    Bios bios;
+    BiosM bios;
     DMA dma;
     SPU spu;
     TimerHandler timers;
@@ -300,6 +374,7 @@ struct R3000Core<c>::Private {
     Control control{};
     std::move_only_function<void(R3000*)> jal_hook;
     std::move_only_function<void(R3000*, uint32_t, uint32_t, uint32_t)> sw_hook;
+    uint32_t raw_inst{};
 };
 
 template<R3000CoreConfig c>
@@ -320,6 +395,10 @@ void R3000Core<c>::Private::run_instruction()
     // After execution of the instruction, set R0 back to 0 in case it was written.
     ScopeGuard reset_r0{[&] { core.gpr.n.r0 = 0; }};
 
+    if (core.pc == 0) {
+        fmt::println("{}", core.pc);
+    }
+
     // Check load and branch delay slots.
     load_slot_tick();
     if (branch_slot_tick()) {
@@ -333,7 +412,7 @@ void R3000Core<c>::Private::run_instruction()
         return;
     }
 
-    auto const raw_inst = read_mem<r3000_ptr_t>(core.pc);
+    raw_inst = read_mem<r3000_ptr_t>(core.pc);
     auto const opcode = raw_inst >> 26;
 
     // Advance PC.
@@ -342,13 +421,13 @@ void R3000Core<c>::Private::run_instruction()
     uint64_t const cycles = [&] {
         if (opcode == 0) {
             auto const [function, shift, rd, rt, rs, _] = std::bit_cast<reg_inst_t>(raw_inst);
-            return run_r_inst(function, rs, rt, rd, shift);
+            return run_r_inst(function, rd, rs, rt, shift);
         } else if (opcode == 1) {
             auto const [offset, function, rs, _] = std::bit_cast<imm_inst_t>(raw_inst);
             return run_bcond_inst(function, rs, offset);
         } else if (opcode == 16) {
             auto const [_, _, rd, rt, function, _] = std::bit_cast<reg_inst_t>(raw_inst);
-            return run_cop0_inst(function, rt, rd);
+            return run_cop0_inst(function, rd, rt);
         } else {
             auto const [imm, rt, rs, _] = std::bit_cast<imm_inst_t>(raw_inst);
             auto const [target, _] = std::bit_cast<jump_inst_t>(raw_inst);
@@ -394,7 +473,9 @@ void R3000Core<c>::Private::run_exception(ExceptionCode code)
 
     cp0.reg.n.Cause.fields = cause;
 
-    handle_longjmp([&] { bios.exception_handler(*parent); }, [](auto const&) {});
+    if constexpr (c.bios_mode == BiosMode::HLE) {
+        handle_longjmp([&] { bios.exception_handler(*parent); }, [](auto const&) {});
+    }
 }
 
 template<R3000CoreConfig c>
@@ -420,78 +501,78 @@ uint64_t R3000Core<c>::Private::run_returnFromException()
 
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_r_inst(uint32_t function,
+                                           uint32_t rd,
                                            uint32_t rs,
                                            uint32_t rt,
-                                           uint32_t rd,
                                            uint32_t shift)
 {
     try {
         // clang-format off
         switch (function) {
-            case 0x00: return run_r_sll    (rs, rt, rd, shift);
-            case 0x01: return run_r_unk    (rs, rt, rd, shift);
-            case 0x02: return run_r_srl    (rs, rt, rd, shift);
-            case 0x03: return run_r_sra    (rs, rt, rd, shift);
-            case 0x04: return run_r_sllv   (rs, rt, rd, shift);
-            case 0x05: return run_r_unk    (rs, rt, rd, shift);
-            case 0x06: return run_r_srlv   (rs, rt, rd, shift);
-            case 0x07: return run_r_srav   (rs, rt, rd, shift);
-            case 0x08: return run_r_jr     (rs, rt, rd, shift);
-            case 0x09: return run_r_jalr   (rs, rt, rd, shift);
-            case 0x0a: return run_r_unk    (rs, rt, rd, shift);
-            case 0x0b: return run_r_unk    (rs, rt, rd, shift);
-            case 0x0c: return run_r_syscall(rs, rt, rd, shift);
-            case 0x0d: return run_r_break  (rs, rt, rd, shift);
-            case 0x0e: return run_r_unk    (rs, rt, rd, shift);
-            case 0x0f: return run_r_unk    (rs, rt, rd, shift);
-            case 0x10: return run_r_mfhi   (rs, rt, rd, shift);
-            case 0x11: return run_r_mthi   (rs, rt, rd, shift);
-            case 0x12: return run_r_mflo   (rs, rt, rd, shift);
-            case 0x13: return run_r_mtlo   (rs, rt, rd, shift);
-            case 0x14: return run_r_unk    (rs, rt, rd, shift);
-            case 0x15: return run_r_unk    (rs, rt, rd, shift);
-            case 0x16: return run_r_unk    (rs, rt, rd, shift);
-            case 0x17: return run_r_unk    (rs, rt, rd, shift);
-            case 0x18: return run_r_mult   (rs, rt, rd, shift);
-            case 0x19: return run_r_multu  (rs, rt, rd, shift);
-            case 0x1a: return run_r_div    (rs, rt, rd, shift);
-            case 0x1b: return run_r_divu   (rs, rt, rd, shift);
-            case 0x1c: return run_r_unk    (rs, rt, rd, shift);
-            case 0x1d: return run_r_unk    (rs, rt, rd, shift);
-            case 0x1e: return run_r_unk    (rs, rt, rd, shift);
-            case 0x1f: return run_r_unk    (rs, rt, rd, shift);
-            case 0x20: return run_r_add    (rs, rt, rd, shift);
-            case 0x21: return run_r_addu   (rs, rt, rd, shift);
-            case 0x22: return run_r_sub    (rs, rt, rd, shift);
-            case 0x23: return run_r_subu   (rs, rt, rd, shift);
-            case 0x24: return run_r_and    (rs, rt, rd, shift);
-            case 0x25: return run_r_or     (rs, rt, rd, shift);
-            case 0x26: return run_r_xor    (rs, rt, rd, shift);
-            case 0x27: return run_r_nor    (rs, rt, rd, shift);
-            case 0x28: return run_r_unk    (rs, rt, rd, shift);
-            case 0x29: return run_r_unk    (rs, rt, rd, shift);
-            case 0x2a: return run_r_slt    (rs, rt, rd, shift);
-            case 0x2b: return run_r_sltu   (rs, rt, rd, shift);
-            case 0x2c: return run_r_unk    (rs, rt, rd, shift);
-            case 0x2d: return run_r_unk    (rs, rt, rd, shift);
-            case 0x2e: return run_r_unk    (rs, rt, rd, shift);
-            case 0x2f: return run_r_unk    (rs, rt, rd, shift);
-            case 0x30: return run_r_unk    (rs, rt, rd, shift);
-            case 0x31: return run_r_unk    (rs, rt, rd, shift);
-            case 0x32: return run_r_unk    (rs, rt, rd, shift);
-            case 0x33: return run_r_unk    (rs, rt, rd, shift);
-            case 0x34: return run_r_unk    (rs, rt, rd, shift);
-            case 0x35: return run_r_unk    (rs, rt, rd, shift);
-            case 0x36: return run_r_unk    (rs, rt, rd, shift);
-            case 0x37: return run_r_unk    (rs, rt, rd, shift);
-            case 0x38: return run_r_unk    (rs, rt, rd, shift);
-            case 0x39: return run_r_unk    (rs, rt, rd, shift);
-            case 0x3a: return run_r_unk    (rs, rt, rd, shift);
-            case 0x3b: return run_r_unk    (rs, rt, rd, shift);
-            case 0x3c: return run_r_unk    (rs, rt, rd, shift);
-            case 0x3d: return run_r_unk    (rs, rt, rd, shift);
-            case 0x3e: return run_r_unk    (rs, rt, rd, shift);
-            case 0x3f: return run_r_unk    (rs, rt, rd, shift);
+            case 0x00: return run_r_sll    (rd, rs, rt, shift);
+            case 0x01: return run_r_unk    (rd, rs, rt, shift);
+            case 0x02: return run_r_srl    (rd, rs, rt, shift);
+            case 0x03: return run_r_sra    (rd, rs, rt, shift);
+            case 0x04: return run_r_sllv   (rd, rs, rt, shift);
+            case 0x05: return run_r_unk    (rd, rs, rt, shift);
+            case 0x06: return run_r_srlv   (rd, rs, rt, shift);
+            case 0x07: return run_r_srav   (rd, rs, rt, shift);
+            case 0x08: return run_r_jr     (rd, rs, rt, shift);
+            case 0x09: return run_r_jalr   (rd, rs, rt, shift);
+            case 0x0a: return run_r_unk    (rd, rs, rt, shift);
+            case 0x0b: return run_r_unk    (rd, rs, rt, shift);
+            case 0x0c: return run_r_syscall(rd, rs, rt, shift);
+            case 0x0d: return run_r_break  (rd, rs, rt, shift);
+            case 0x0e: return run_r_unk    (rd, rs, rt, shift);
+            case 0x0f: return run_r_unk    (rd, rs, rt, shift);
+            case 0x10: return run_r_mfhi   (rd, rs, rt, shift);
+            case 0x11: return run_r_mthi   (rd, rs, rt, shift);
+            case 0x12: return run_r_mflo   (rd, rs, rt, shift);
+            case 0x13: return run_r_mtlo   (rd, rs, rt, shift);
+            case 0x14: return run_r_unk    (rd, rs, rt, shift);
+            case 0x15: return run_r_unk    (rd, rs, rt, shift);
+            case 0x16: return run_r_unk    (rd, rs, rt, shift);
+            case 0x17: return run_r_unk    (rd, rs, rt, shift);
+            case 0x18: return run_r_mult   (rd, rs, rt, shift);
+            case 0x19: return run_r_multu  (rd, rs, rt, shift);
+            case 0x1a: return run_r_div    (rd, rs, rt, shift);
+            case 0x1b: return run_r_divu   (rd, rs, rt, shift);
+            case 0x1c: return run_r_unk    (rd, rs, rt, shift);
+            case 0x1d: return run_r_unk    (rd, rs, rt, shift);
+            case 0x1e: return run_r_unk    (rd, rs, rt, shift);
+            case 0x1f: return run_r_unk    (rd, rs, rt, shift);
+            case 0x20: return run_r_add    (rd, rs, rt, shift);
+            case 0x21: return run_r_addu   (rd, rs, rt, shift);
+            case 0x22: return run_r_sub    (rd, rs, rt, shift);
+            case 0x23: return run_r_subu   (rd, rs, rt, shift);
+            case 0x24: return run_r_and    (rd, rs, rt, shift);
+            case 0x25: return run_r_or     (rd, rs, rt, shift);
+            case 0x26: return run_r_xor    (rd, rs, rt, shift);
+            case 0x27: return run_r_nor    (rd, rs, rt, shift);
+            case 0x28: return run_r_unk    (rd, rs, rt, shift);
+            case 0x29: return run_r_unk    (rd, rs, rt, shift);
+            case 0x2a: return run_r_slt    (rd, rs, rt, shift);
+            case 0x2b: return run_r_sltu   (rd, rs, rt, shift);
+            case 0x2c: return run_r_unk    (rd, rs, rt, shift);
+            case 0x2d: return run_r_unk    (rd, rs, rt, shift);
+            case 0x2e: return run_r_unk    (rd, rs, rt, shift);
+            case 0x2f: return run_r_unk    (rd, rs, rt, shift);
+            case 0x30: return run_r_unk    (rd, rs, rt, shift);
+            case 0x31: return run_r_unk    (rd, rs, rt, shift);
+            case 0x32: return run_r_unk    (rd, rs, rt, shift);
+            case 0x33: return run_r_unk    (rd, rs, rt, shift);
+            case 0x34: return run_r_unk    (rd, rs, rt, shift);
+            case 0x35: return run_r_unk    (rd, rs, rt, shift);
+            case 0x36: return run_r_unk    (rd, rs, rt, shift);
+            case 0x37: return run_r_unk    (rd, rs, rt, shift);
+            case 0x38: return run_r_unk    (rd, rs, rt, shift);
+            case 0x39: return run_r_unk    (rd, rs, rt, shift);
+            case 0x3a: return run_r_unk    (rd, rs, rt, shift);
+            case 0x3b: return run_r_unk    (rd, rs, rt, shift);
+            case 0x3c: return run_r_unk    (rd, rs, rt, shift);
+            case 0x3d: return run_r_unk    (rd, rs, rt, shift);
+            case 0x3e: return run_r_unk    (rd, rs, rt, shift);
+            case 0x3f: return run_r_unk    (rd, rs, rt, shift);
             // `function` is 6 bit wide, so it's impossible to receive anything higher than 0x3f (63).
             default: std::unreachable();
         }
@@ -516,14 +597,14 @@ uint64_t R3000Core<c>::Private::run_bcond_inst(uint32_t function, uint32_t rs, u
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_cop0_inst(uint32_t function, uint32_t rt, uint32_t rd)
+uint64_t R3000Core<c>::Private::run_cop0_inst(uint32_t function, uint32_t rd, uint32_t rt)
 {
     // clang-format off
     switch (function) {
-        case 0: return run_cop0_mfc(rt, rd);
-        case 2: return run_cop0_cfc(rt, rd);
-        case 4: return run_cop0_mtc(rt, rd);
-        case 6: return run_cop0_ctc(rt, rd);
+        case 0: return run_cop0_mfc0(rd, rt);
+        case 2: return run_cop0_cfc0(rd, rt);
+        case 4: return run_cop0_mtc0(rd, rt);
+        case 6: return run_cop0_ctc0(rd, rt);
         default: throw InstructionException{16, uint16_t(function)};
     }
     // clang-format on
@@ -623,61 +704,69 @@ void R3000Core<c>::Private::run_branch(uint32_t offset, bool unconditional)
 
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_sll(uint32_t, uint32_t rt, uint32_t rd, uint32_t shift)
+uint64_t R3000Core<c>::Private::run_r_sll(uint32_t rd, uint32_t, uint32_t rt, uint32_t shift)
 {
+    print_trace();
     core.gpr.r[rd] = core.gpr.r[rt] << shift;
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_srl(uint32_t, uint32_t rt, uint32_t rd, uint32_t shift)
+uint64_t R3000Core<c>::Private::run_r_srl(uint32_t rd, uint32_t, uint32_t rt, uint32_t shift)
 {
+    print_trace();
     core.gpr.r[rd] = core.gpr.r[rt] >> shift;
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_sra(uint32_t, uint32_t rt, uint32_t rd, uint32_t shift)
+uint64_t R3000Core<c>::Private::run_r_sra(uint32_t rd, uint32_t, uint32_t rt, uint32_t shift)
 {
+    print_trace();
     int32_t const signed_rt = core.gpr.r[rt];
     core.gpr.r[rd] = signed_rt >> shift;
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_sllv(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_sllv(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     core.gpr.r[rd] = core.gpr.r[rt] << (core.gpr.r[rs] & 0x1f);
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_srlv(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_srlv(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     core.gpr.r[rd] = core.gpr.r[rt] >> (core.gpr.r[rs] & 0x1f);
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_srav(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_srav(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     int32_t const signed_rt = core.gpr.r[rt];
     core.gpr.r[rd] = signed_rt >> (core.gpr.r[rs] & 0x1f);
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_jr(uint32_t rs, uint32_t, uint32_t, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_jr(uint32_t, uint32_t rs, uint32_t, uint32_t)
 {
+    print_trace();
     set_branch_target(core.gpr.r[rs], false, true);
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_jalr(uint32_t rs, uint32_t, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_jalr(uint32_t rd, uint32_t rs, uint32_t, uint32_t)
 {
     // TODO: this instruction traps immediately when core.gpr.r[rs] is an invalid address, and not
     // after the delay slot is executed like other branch instructions.
+    print_trace();
     core.gpr.r[rd] = core.pc + sizeof(uint32_t);
     set_branch_target(core.gpr.r[rs], true, true);
     return 1;
@@ -686,6 +775,7 @@ uint64_t R3000Core<c>::Private::run_r_jalr(uint32_t rs, uint32_t, uint32_t rd, u
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_r_syscall(uint32_t, uint32_t, uint32_t, uint32_t)
 {
+    print_trace();
     run_exception(ExceptionCode::Syscall);
     return 100;
 }
@@ -693,41 +783,47 @@ uint64_t R3000Core<c>::Private::run_r_syscall(uint32_t, uint32_t, uint32_t, uint
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_r_break(uint32_t, uint32_t, uint32_t, uint32_t)
 {
+    print_trace();
     run_exception(ExceptionCode::Break);
     return 100;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_mfhi(uint32_t, uint32_t, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_mfhi(uint32_t rd, uint32_t, uint32_t, uint32_t)
 {
+    print_trace();
     core.gpr.r[rd] = core.hi;
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_mthi(uint32_t rs, uint32_t, uint32_t, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_mthi(uint32_t, uint32_t rs, uint32_t, uint32_t)
 {
+    print_trace();
     core.hi = core.gpr.r[rs];
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_mflo(uint32_t, uint32_t, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_mflo(uint32_t rd, uint32_t, uint32_t, uint32_t)
 {
+    print_trace();
     core.gpr.r[rd] = core.lo;
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_mtlo(uint32_t rs, uint32_t, uint32_t, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_mtlo(uint32_t, uint32_t rs, uint32_t, uint32_t)
 {
+    print_trace();
     core.lo = core.gpr.r[rs];
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_mult(uint32_t rs, uint32_t rt, uint32_t, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_mult(uint32_t, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     int32_t const signed_rs = core.gpr.r[rs];
     int32_t const signed_rt = core.gpr.r[rt];
     uint64_t const result = (int64_t)signed_rs * signed_rt;
@@ -737,8 +833,9 @@ uint64_t R3000Core<c>::Private::run_r_mult(uint32_t rs, uint32_t rt, uint32_t, u
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_multu(uint32_t rs, uint32_t rt, uint32_t, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_multu(uint32_t, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     uint64_t const result = (uint64_t)core.gpr.r[rs] * core.gpr.r[rt];
     core.lo = result;
     core.hi = result >> 32;
@@ -746,8 +843,9 @@ uint64_t R3000Core<c>::Private::run_r_multu(uint32_t rs, uint32_t rt, uint32_t, 
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_div(uint32_t rs, uint32_t rt, uint32_t, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_div(uint32_t, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     int32_t const signed_rs = core.gpr.r[rs];
     int32_t const signed_rt = core.gpr.r[rt];
     if (signed_rt == 0) {
@@ -764,8 +862,9 @@ uint64_t R3000Core<c>::Private::run_r_div(uint32_t rs, uint32_t rt, uint32_t, ui
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_divu(uint32_t rs, uint32_t rt, uint32_t, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_divu(uint32_t, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     if (core.gpr.r[rt] == 0) {
         core.lo = 0xffffffff;
         core.hi = core.gpr.r[rs];
@@ -777,8 +876,9 @@ uint64_t R3000Core<c>::Private::run_r_divu(uint32_t rs, uint32_t rt, uint32_t, u
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_add(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_add(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     int32_t const signed_rs = core.gpr.r[rs];
     int32_t const signed_rt = core.gpr.r[rt];
     int32_t result;
@@ -792,15 +892,17 @@ uint64_t R3000Core<c>::Private::run_r_add(uint32_t rs, uint32_t rt, uint32_t rd,
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_addu(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_addu(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     core.gpr.r[rd] = core.gpr.r[rs] + core.gpr.r[rt];
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_sub(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_sub(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     int32_t const signed_rs = core.gpr.r[rs];
     int32_t const signed_rt = core.gpr.r[rt];
     int32_t result;
@@ -814,43 +916,49 @@ uint64_t R3000Core<c>::Private::run_r_sub(uint32_t rs, uint32_t rt, uint32_t rd,
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_subu(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_subu(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     core.gpr.r[rd] = core.gpr.r[rs] - core.gpr.r[rt];
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_and(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_and(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     core.gpr.r[rd] = core.gpr.r[rs] & core.gpr.r[rt];
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_or(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_or(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     core.gpr.r[rd] = core.gpr.r[rs] | core.gpr.r[rt];
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_xor(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_xor(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     core.gpr.r[rd] = core.gpr.r[rs] ^ core.gpr.r[rt];
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_nor(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_nor(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     core.gpr.r[rd] = ~(core.gpr.r[rs] | core.gpr.r[rt]);
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_slt(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_slt(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     int32_t const signed_rs = core.gpr.r[rs];
     int32_t const signed_rt = core.gpr.r[rt];
     core.gpr.r[rd] = signed_rs < signed_rt;
@@ -858,8 +966,9 @@ uint64_t R3000Core<c>::Private::run_r_slt(uint32_t rs, uint32_t rt, uint32_t rd,
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_r_sltu(uint32_t rs, uint32_t rt, uint32_t rd, uint32_t)
+uint64_t R3000Core<c>::Private::run_r_sltu(uint32_t rd, uint32_t rs, uint32_t rt, uint32_t)
 {
+    print_trace();
     core.gpr.r[rd] = core.gpr.r[rs] < core.gpr.r[rt];
     return 1;
 }
@@ -867,12 +976,14 @@ uint64_t R3000Core<c>::Private::run_r_sltu(uint32_t rs, uint32_t rt, uint32_t rd
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_r_unk(uint32_t, uint32_t, uint32_t, uint32_t)
 {
+    print_trace();
     throw InstructionException{};
 }
 
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_bcond_bltz(uint32_t rs, uint32_t offset, bool link)
 {
+    print_trace();
     int32_t const signed_rs = core.gpr.r[rs];
     if (signed_rs < 0) {
         run_branch(offset, false);
@@ -886,6 +997,7 @@ uint64_t R3000Core<c>::Private::run_bcond_bltz(uint32_t rs, uint32_t offset, boo
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_bcond_bgez(uint32_t rs, uint32_t offset, bool link)
 {
+    print_trace();
     int32_t const signed_rs = core.gpr.r[rs];
     if (signed_rs >= 0) {
         run_branch(offset, rs == 0);
@@ -897,29 +1009,33 @@ uint64_t R3000Core<c>::Private::run_bcond_bgez(uint32_t rs, uint32_t offset, boo
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_cop0_mfc(uint32_t rt, uint32_t rd)
+uint64_t R3000Core<c>::Private::run_cop0_mfc0(uint32_t rd, uint32_t rt)
 {
+    print_trace();
     (void)rt, (void)rd;
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_cop0_cfc(uint32_t rt, uint32_t rd)
+uint64_t R3000Core<c>::Private::run_cop0_cfc0(uint32_t rd, uint32_t rt)
 {
+    print_trace();
     (void)rt, (void)rd;
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_cop0_mtc(uint32_t rt, uint32_t rd)
+uint64_t R3000Core<c>::Private::run_cop0_mtc0(uint32_t rd, uint32_t rt)
 {
+    print_trace();
     (void)rt, (void)rd;
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_cop0_ctc(uint32_t rt, uint32_t rd)
+uint64_t R3000Core<c>::Private::run_cop0_ctc0(uint32_t rd, uint32_t rt)
 {
+    print_trace();
     (void)rt, (void)rd;
     return 1;
 }
@@ -927,6 +1043,7 @@ uint64_t R3000Core<c>::Private::run_cop0_ctc(uint32_t rt, uint32_t rd)
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_j(uint32_t, uint32_t, uint32_t, uint32_t target)
 {
+    print_trace();
     auto const target_addr = (core.pc & 0xfc000000u) | (target << 2);
     set_branch_target(target_addr, false, true);
     return 1;
@@ -935,6 +1052,7 @@ uint64_t R3000Core<c>::Private::run_ij_j(uint32_t, uint32_t, uint32_t, uint32_t 
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_jal(uint32_t, uint32_t, uint32_t, uint32_t target)
 {
+    print_trace();
     core.gpr.n.ra = core.pc + sizeof(uint32_t);
     auto const target_addr = (core.pc & 0xfc000000u) | (target << 2);
     set_branch_target(target_addr, true, true);
@@ -944,6 +1062,7 @@ uint64_t R3000Core<c>::Private::run_ij_jal(uint32_t, uint32_t, uint32_t, uint32_
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_beq(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     if (core.gpr.r[rs] == core.gpr.r[rt]) {
         run_branch(imm, rs == rt);
     }
@@ -953,6 +1072,7 @@ uint64_t R3000Core<c>::Private::run_ij_beq(uint32_t rs, uint32_t rt, uint32_t im
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_bne(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     if (core.gpr.r[rs] != core.gpr.r[rt]) {
         run_branch(imm, false);
     }
@@ -962,6 +1082,7 @@ uint64_t R3000Core<c>::Private::run_ij_bne(uint32_t rs, uint32_t rt, uint32_t im
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_blez(uint32_t rs, uint32_t, uint32_t imm, uint32_t)
 {
+    print_trace();
     int32_t const signed_rs = core.gpr.r[rs];
     if (signed_rs <= 0) {
         run_branch(imm, rs == 0);
@@ -972,6 +1093,7 @@ uint64_t R3000Core<c>::Private::run_ij_blez(uint32_t rs, uint32_t, uint32_t imm,
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_bgtz(uint32_t rs, uint32_t, uint32_t imm, uint32_t)
 {
+    print_trace();
     int32_t const signed_rs = core.gpr.r[rs];
     if (signed_rs > 0) {
         run_branch(imm, false);
@@ -982,6 +1104,7 @@ uint64_t R3000Core<c>::Private::run_ij_bgtz(uint32_t rs, uint32_t, uint32_t imm,
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_addi(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     int32_t const signed_rs = core.gpr.r[rs];
     int32_t const signed_imm = sign_extend_16(imm);
     int32_t result;
@@ -997,6 +1120,7 @@ uint64_t R3000Core<c>::Private::run_ij_addi(uint32_t rs, uint32_t rt, uint32_t i
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_addiu(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     core.gpr.r[rt] = core.gpr.r[rs] + sign_extend_16(imm);
     return 1;
 }
@@ -1004,6 +1128,7 @@ uint64_t R3000Core<c>::Private::run_ij_addiu(uint32_t rs, uint32_t rt, uint32_t 
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_slti(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     int32_t const signed_rs = core.gpr.r[rs];
     int32_t const signed_imm = sign_extend_16(imm);
     core.gpr.r[rt] = signed_rs < signed_imm;
@@ -1013,6 +1138,7 @@ uint64_t R3000Core<c>::Private::run_ij_slti(uint32_t rs, uint32_t rt, uint32_t i
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_sltiu(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     core.gpr.r[rt] = core.gpr.r[rs] < sign_extend_16(imm);
     return 1;
 }
@@ -1020,6 +1146,7 @@ uint64_t R3000Core<c>::Private::run_ij_sltiu(uint32_t rs, uint32_t rt, uint32_t 
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_andi(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     core.gpr.r[rt] = core.gpr.r[rs] & imm;
     return 1;
 }
@@ -1027,6 +1154,7 @@ uint64_t R3000Core<c>::Private::run_ij_andi(uint32_t rs, uint32_t rt, uint32_t i
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_ori(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     core.gpr.r[rt] = core.gpr.r[rs] | imm;
     return 1;
 }
@@ -1034,6 +1162,7 @@ uint64_t R3000Core<c>::Private::run_ij_ori(uint32_t rs, uint32_t rt, uint32_t im
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_xori(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     core.gpr.r[rt] = core.gpr.r[rs] ^ imm;
     return 1;
 }
@@ -1041,6 +1170,7 @@ uint64_t R3000Core<c>::Private::run_ij_xori(uint32_t rs, uint32_t rt, uint32_t i
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_lui(uint32_t, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     core.gpr.r[rt] = imm << 16;
     return 1;
 }
@@ -1048,6 +1178,7 @@ uint64_t R3000Core<c>::Private::run_ij_lui(uint32_t, uint32_t rt, uint32_t imm, 
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_lb(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     load(rt, (int8_t)read_mem<uint8_t>(core.gpr.r[rs] + sign_extend_16(imm)));
     return 1;
 }
@@ -1055,6 +1186,7 @@ uint64_t R3000Core<c>::Private::run_ij_lb(uint32_t rs, uint32_t rt, uint32_t imm
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_lh(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     load(rt, (int16_t)read_mem<uint16_t>(core.gpr.r[rs] + sign_extend_16(imm)));
     return 1;
 }
@@ -1062,6 +1194,7 @@ uint64_t R3000Core<c>::Private::run_ij_lh(uint32_t rs, uint32_t rt, uint32_t imm
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_lw(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     load(rt, read_mem<uint32_t>(core.gpr.r[rs] + sign_extend_16(imm)));
     return 1;
 }
@@ -1069,6 +1202,7 @@ uint64_t R3000Core<c>::Private::run_ij_lw(uint32_t rs, uint32_t rt, uint32_t imm
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_lbu(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     load(rt, read_mem<uint8_t>(core.gpr.r[rs] + sign_extend_16(imm)));
     return 1;
 }
@@ -1076,6 +1210,7 @@ uint64_t R3000Core<c>::Private::run_ij_lbu(uint32_t rs, uint32_t rt, uint32_t im
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_lhu(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     load(rt, read_mem<uint16_t>(core.gpr.r[rs] + sign_extend_16(imm)));
     return 1;
 }
@@ -1083,6 +1218,7 @@ uint64_t R3000Core<c>::Private::run_ij_lhu(uint32_t rs, uint32_t rt, uint32_t im
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_lwl(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     auto const prev_value =
         load_slot.enabled && load_slot.rt == rt ? load_slot.value : core.gpr.r[rt];
     auto const addr = core.gpr.r[rs] + sign_extend_16(imm);
@@ -1098,6 +1234,7 @@ uint64_t R3000Core<c>::Private::run_ij_lwl(uint32_t rs, uint32_t rt, uint32_t im
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_lwr(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     auto const prev_value =
         load_slot.enabled && load_slot.rt == rt ? load_slot.value : core.gpr.r[rt];
     auto const addr = core.gpr.r[rs] + sign_extend_16(imm);
@@ -1113,6 +1250,7 @@ uint64_t R3000Core<c>::Private::run_ij_lwr(uint32_t rs, uint32_t rt, uint32_t im
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_sb(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     uint32_t const addr = core.gpr.r[rs] + sign_extend_16(imm);
     uint8_t const data = core.gpr.r[rt];
     if (sw_hook) {
@@ -1125,6 +1263,7 @@ uint64_t R3000Core<c>::Private::run_ij_sb(uint32_t rs, uint32_t rt, uint32_t imm
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_sh(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     uint32_t const addr = core.gpr.r[rs] + sign_extend_16(imm);
     uint16_t const data = core.gpr.r[rt];
     if (sw_hook) {
@@ -1137,6 +1276,7 @@ uint64_t R3000Core<c>::Private::run_ij_sh(uint32_t rs, uint32_t rt, uint32_t imm
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_sw(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     uint32_t const addr = core.gpr.r[rs] + sign_extend_16(imm);
     uint32_t const data = core.gpr.r[rt];
     if (sw_hook) {
@@ -1149,6 +1289,7 @@ uint64_t R3000Core<c>::Private::run_ij_sw(uint32_t rs, uint32_t rt, uint32_t imm
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_swl(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     auto unaligned_ptr = core.gpr.r[rs] + sign_extend_16(imm);
     auto value = core.gpr.r[rt];
     do {
@@ -1162,6 +1303,7 @@ uint64_t R3000Core<c>::Private::run_ij_swl(uint32_t rs, uint32_t rt, uint32_t im
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_swr(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
+    print_trace();
     auto unaligned_ptr = core.gpr.r[rs] + sign_extend_16(imm);
     auto value = core.gpr.r[rt];
     do {
@@ -1175,18 +1317,24 @@ uint64_t R3000Core<c>::Private::run_ij_swr(uint32_t rs, uint32_t rt, uint32_t im
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_bios(uint32_t, uint32_t, uint32_t imm, uint32_t)
 {
-    load_slot_flush();
-    HWAlignmentCheck::disable();
-    bios.run_bios_fn(*parent, imm);
-    HWAlignmentCheck::enable();
-    // Return a unified 100 cycles for the emulated HLE function call.
-    // TODO: finer grain cycle emulation.
-    return 100;
+    print_trace();
+    if constexpr (c.bios_mode == BiosMode::LLE) {
+        throw InstructionException{};
+    } else {
+        load_slot_flush();
+        HWAlignmentCheck::disable();
+        bios.run_bios_fn(*parent, imm);
+        HWAlignmentCheck::enable();
+        // Return a unified 100 cycles for the emulated HLE function call.
+        // TODO: finer grain cycle emulation.
+        return 100;
+    }
 }
 
 template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_unk(uint32_t, uint32_t, uint32_t, uint32_t)
 {
+    print_trace();
     throw InstructionException{};
 }
 
@@ -1387,12 +1535,6 @@ void R3000Core<c>::return_from_callback()
 }
 
 template<R3000CoreConfig c>
-Bios* R3000Core<c>::get_bios()
-{
-    return &p->bios;
-}
-
-template<R3000CoreConfig c>
 DMA* R3000Core<c>::get_dma()
 {
     return &p->dma;
@@ -1524,5 +1666,6 @@ void R3000Core<c>::flush_reverb()
 
 std::unique_ptr<R3000> R3000::build()
 {
-    return std::make_unique<R3000Core<{FaultCheck::SOFTWARE, AlignmentCheck::NO_CHECK}>>();
+    return std::make_unique<
+        R3000Core<{FaultCheck::SOFTWARE, AlignmentCheck::NO_CHECK, BiosMode::HLE}>>();
 }

@@ -8,6 +8,7 @@
 struct R3000CoreConfig {
     FaultCheck fault_check{};
     AlignmentCheck alignment_check{};
+    BiosMode bios_mode{};
 };
 
 template<R3000CoreConfig>
@@ -39,7 +40,6 @@ public:
     void return_from_exception() override;
     void return_from_callback() override;
 
-    Bios* get_bios() override;
     DMA* get_dma() override;
     SPU* get_spu() override;
     TimerHandler* get_timers() override;
