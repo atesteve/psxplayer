@@ -13,6 +13,8 @@
 #include <fstream>
 #include <algorithm>
 #include <locale>
+#include <optional>
+#include <string_view>
 
 using namespace std::literals;
 
@@ -79,6 +81,7 @@ void load_psexe(PSXExeHeader const& exe_header,
 }
 
 std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
+                                                  std::string const& file_name,
                                                   std::vector<std::vector<uint8_t>>& psexe_queue,
                                                   int recursion_level)
 {
@@ -90,23 +93,23 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
     f.open(path, std::ios::in | std::ios::binary);
 
     if (!f) {
-        return std::unexpected{fmt::format("Can't open the file: {}", path.string())};
+        return std::unexpected{fmt::format("Can't open the file: {}", file_name)};
     }
 
     auto const header = parse<PSFHeader>(f);
 
     if (!header || header->magic != "PSF") {
-        return std::unexpected{fmt::format("Not a PSF file: {}", path.string())};
+        return std::unexpected{fmt::format("Not a PSF file: {}", file_name)};
     }
 
     // Only version 1 PSF files are supported.
     if (header->version != 1) {
         return std::unexpected{
-            fmt::format("Unsupported PSF version {}: {}", header->version, path.string())};
+            fmt::format("Unsupported PSF version {}: {}", header->version, file_name)};
     }
 
     if (header->reserved_size > MAX_SIZE || header->payload_size > MAX_SIZE) {
-        return std::unexpected{fmt::format("PSF sections are too big: {}", path.string())};
+        return std::unexpected{fmt::format("PSF sections are too big: {}", file_name)};
     }
 
     // Skip reserved area.
@@ -117,7 +120,7 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
     f.read(reinterpret_cast<char*>(buffer.data()), header->payload_size);
 
     if (f.gcount() != header->payload_size) {
-        return std::unexpected{fmt::format("PSF is truncated: {}", path.string())};
+        return std::unexpected{fmt::format("PSF is truncated: {}", file_name)};
     }
 
     auto const computed_crc = crc32(0, buffer.data(), buffer.size());
@@ -127,7 +130,7 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
             fmt::format("CRC mismatch (expected: {:#010x}, actual: {:#010x}): {}",
                         header->payload_crc,
                         computed_crc,
-                        path.string())};
+                        file_name)};
     }
 
     // The module to return.
@@ -139,7 +142,7 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
     auto const result = uncompress(payload.data(), &destLen, buffer.data(), buffer.size());
 
     if (result != Z_OK) {
-        return std::unexpected{fmt::format("Could not decompress payload: {}", path.string())};
+        return std::unexpected{fmt::format("Could not decompress payload: {}", file_name)};
     }
 
     payload.resize(destLen);
@@ -148,7 +151,7 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
     auto const exe_header = parse<PSXExeHeader>(iss);
 
     if (!exe_header || exe_header->magic != "PS-X EXE") {
-        return std::unexpected{fmt::format("Invalid PSX EXE format: {}", path.string())};
+        return std::unexpected{fmt::format("Invalid PSX EXE format: {}", file_name)};
     }
 
     // Many PSFs have broken headers, the text_size field is unreliable. For that reason, we are
@@ -157,11 +160,11 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
 #if 0
     if (payload.size() < exe_header->text_size + PSX_EXE_HEADER_SIZE) {
         return std::unexpected{
-            fmt::format("Text size is larger than the payload: {}", path.string())};
+            fmt::format("Text size is larger than the payload: {}", file_name)};
     }
 #else
     if (payload.size() <= PSX_EXE_HEADER_SIZE) {
-        return std::unexpected{fmt::format("Payload is too small: {}", path.string())};
+        return std::unexpected{fmt::format("Payload is too small: {}", file_name)};
     }
 #endif
 
@@ -179,10 +182,15 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
     std::string line;
     auto& tags = psf.tags;
 
-    auto const load_psf_lib = [&](std::string lib_name) {
+    auto const load_psf_lib = [&](std::string lib_name,
+                                  std::string_view module) -> std::expected<PSF, std::string> {
         std::ranges::replace(lib_name, '\\', '/');
         path.remove_filename();
-        return load_psf_internal(path / lib_name, psexe_queue, recursion_level + 1);
+        auto ret = load_psf_internal(path / lib_name, lib_name, psexe_queue, recursion_level + 1);
+        if (ret) {
+            return ret;
+        }
+        return std::unexpected{std::format("While loading \"{}\": {}", module, ret.error())};
     };
 
     // PSF specifies that anything less or equal to 0x20 (i.e. ' ') is considered "whitespace".
@@ -205,7 +213,7 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
 
     // Load "_lib" if any.
     if (auto const it = tags.find("_lib"); it != tags.end()) {
-        auto ret = load_psf_lib(it->second);
+        auto ret = load_psf_lib(it->second, "_lib");
         if (!ret) {
             return ret;
         }
@@ -219,8 +227,9 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
 
     // Now load "_libN" libraries.
     for (auto i = 2u; i < 10; i++) {
-        if (auto const it = tags.find(fmt::format("_lib{}", i)); it != tags.end()) {
-            auto ret = load_psf_lib(it->second);
+        std::string const lib = fmt::format("_lib{}", i);
+        if (auto const it = tags.find(lib); it != tags.end()) {
+            auto ret = load_psf_lib(it->second, lib);
             if (!ret) {
                 return ret;
             }
@@ -240,7 +249,7 @@ constexpr auto to = []<typename U>(U&& u) { return T{std::forward<U>(u)}; };
 std::expected<PSF, std::string> load_psf(std::filesystem::path path)
 {
     std::vector<std::vector<uint8_t>> psexe_queue;
-    auto ret = load_psf_internal(std::move(path), psexe_queue, 0);
+    auto ret = load_psf_internal(path, path.filename().string(), psexe_queue, 0);
 
     if (ret) {
         ret->psexe_queue = std::move(psexe_queue);
@@ -258,7 +267,7 @@ void PSF::load(std::span<uint8_t> psx_ram) const
     }
 
     // Patches and hacks.
-    auto get_u32 = [&] (uint32_t addr) -> uint32_t& {
+    auto get_u32 = [&](uint32_t addr) -> uint32_t& {
         return *(uint32_t*)(&psx_ram[addr & (psx_ram.size() - 1)]);
     };
 

@@ -31,6 +31,7 @@ public:
     void run() override;
 
     operator bool() const { return (bool)_player; }
+    QString error_message() const;
 
 signals:
     void total_time_changed(std::chrono::milliseconds ms);
@@ -72,6 +73,7 @@ private:
     QTimer _slow_timer;
     QTimer _fast_timer;
     bool _endless_play{};
+    std::string _error_message{};
 
     std::vector<std::pair<std::chrono::milliseconds, SnapshotBuffer>> _snapshots;
 };

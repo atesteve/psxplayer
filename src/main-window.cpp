@@ -306,7 +306,12 @@ void MainWindow::load_file(QString const& file_name)
                               file_name);
 
     if (!_module) {
-        QMessageBox::critical(this, "Cannot open file", "Cannot open file");
+        QString error_msg;
+        QMetaObject::invokeMethod(&_module,
+                                  &PlayerController::error_message,
+                                  Qt::ConnectionType::BlockingQueuedConnection,
+                                  qReturnArg(error_msg));
+        QMessageBox::critical(this, "Cannot open file", error_msg);
         return;
     }
 }

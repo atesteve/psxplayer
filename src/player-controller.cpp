@@ -137,6 +137,7 @@ void PlayerController::load_file(QString const& file_name)
     auto new_player = PsxPlayer::build(file_name.toStdString());
 
     if (!new_player) {
+        _error_message = std::move(new_player.error());
         set_state(State::Unloaded);
         emit supported_channels(0);
         return;
@@ -301,4 +302,9 @@ void PlayerController::fast_timer_fired()
             emit channel_fired(ch_i);
         }
     }
+}
+
+QString PlayerController::error_message() const
+{
+    return QString::fromStdString(_error_message);
 }
