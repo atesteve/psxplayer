@@ -11,7 +11,8 @@ void run_benchmark(std::filesystem::path path, std::chrono::milliseconds time, b
 {
     auto psf = load_psf(path);
     auto emu = R3000::build();
-    emu->init(*psf);
+    emu->init();
+    emu->load_psf(*psf);
     emu->get_control()->playback_speed = 10240;
     auto const samples = (time.count() * 338688) / 7680;
     std::vector<int16_t> buf;

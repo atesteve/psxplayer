@@ -25,7 +25,8 @@ public:
     void write_mem_u16(r3000_ptr_t addr, uint16_t value) override;
     void write_mem_u32(r3000_ptr_t addr, uint32_t value) override;
 
-    void init(PSF& psf) override;
+    void init() override;
+    void load_psf(PSF& psf) override;
     void run() override;
 
     Core& core() override;
@@ -37,7 +38,7 @@ public:
     uint32_t& imask() override;
     CP0R& cp0_regs() override;
 
-    void return_from_exception() override;
+    void restore_from_exception() override;
     void return_from_callback() override;
 
     DMA* get_dma() override;

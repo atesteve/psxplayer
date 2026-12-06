@@ -298,6 +298,7 @@ public:
     T* data() { return _ptr; }
 
     T const* data() const { return _ptr; }
+    std::span<T> span() const { return {_ptr, _size}; }
 
     uint32_t size() const { return _size; }
     uint32_t size_bytes() const { return _size * sizeof(T); }
@@ -380,7 +381,8 @@ struct R3000 {
 
     static std::unique_ptr<R3000> build();
 
-    virtual void init(PSF& psf) = 0;
+    virtual void init() = 0;
+    virtual void load_psf(PSF& psf) = 0;
     virtual void run() = 0;
 
     template<std::integral Int>
@@ -444,7 +446,7 @@ struct R3000 {
 
     virtual CP0R& cp0_regs() = 0;
 
-    virtual void return_from_exception() = 0;
+    virtual void restore_from_exception() = 0;
     virtual void return_from_callback() = 0;
 
     virtual DMA* get_dma() = 0;

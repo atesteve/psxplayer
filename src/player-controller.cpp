@@ -106,7 +106,9 @@ void PlayerController::seek(int pos)
         return;
     }
 
-    milliseconds const pos_ms{pos};
+    assert(!_snapshots.empty());
+
+    auto const pos_ms = std::max(milliseconds{pos}, _snapshots.front().first);
     auto const current_seek = _player->tell_seek();
 
     if (pos_ms == current_seek) {

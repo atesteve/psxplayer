@@ -29,6 +29,14 @@ using namespace std::literals;
 
 namespace {
 
+// #define DEBUG_TRACE
+
+#ifdef DEBUG_TRACE
+constexpr bool TRACE_CPU = true;
+#else
+constexpr bool TRACE_CPU = false;
+#endif
+
 // clang-format off
 struct reg_inst_t {
     uint32_t function : 6;
@@ -69,10 +77,11 @@ consteval std::string_view inst_name(std::string_view fn_name)
     return fn_name.substr(fn_name.find_last_of('_') + 1);
 }
 
+template<typename Regs>
 constexpr std::string_view get_reg_name(uint32_t n)
 {
-    static constexpr auto members =
-        define_static_array(nonstatic_data_members_of(^^GPR, std::meta::access_context::current()));
+    static constexpr auto members = define_static_array(
+        nonstatic_data_members_of(^^Regs, std::meta::access_context::current()));
     uint32_t i = 0;
     template for (constexpr auto member : members)
     {
@@ -84,10 +93,18 @@ constexpr std::string_view get_reg_name(uint32_t n)
     return "unk";
 }
 
-void print_param(std::string_view name, uint32_t value, Core const& core, std::string_view i_name)
+void print_param(std::string_view name,
+                 uint32_t value,
+                 Core const& core,
+                 auto const& cp0,
+                 std::string_view i_name)
 {
     if (name.starts_with('r')) {
-        fmt::print("${}({:08x})", get_reg_name(value), core.gpr.r[value]);
+        if ((i_name == "mfc0" || i_name == "mtc0") && name == "rd") {
+            fmt::print("${}({:08x})", get_reg_name<CP0R>(value), cp0.reg.r[value]);
+        } else {
+            fmt::print("${}({:08x})", get_reg_name<GPR>(value), core.gpr.r[value]);
+        }
     } else if (name == "shift") {
         fmt::print("{:#x}", value);
     } else if (name == "target") {
@@ -104,30 +121,37 @@ void print_param(std::string_view name, uint32_t value, Core const& core, std::s
     }
 }
 
-#define print_trace()                                                                  \
-    do {                                                                               \
-        static constexpr auto fn = std::meta::current_function();                      \
-        static constexpr auto params = define_static_array(parameters_of(fn));         \
-        if (raw_inst == 0) {                                                           \
-            fmt::println("{:08x} {:08x}: nop", core.pc - 4, raw_inst);                 \
-            break;                                                                     \
-        }                                                                              \
-        static constexpr auto name = inst_name(identifier_of(fn));                     \
-        fmt::print("{:08x} {:08x}: {:<6}", core.pc - 4, raw_inst, name);               \
-        bool print_comma = false;                                                      \
-        template for (constexpr auto param : params)                                   \
-        {                                                                              \
-            if constexpr (!has_identifier(param)) {                                    \
-                continue;                                                              \
-            } else {                                                                   \
-                if (print_comma) {                                                     \
-                    fmt::print(", ");                                                  \
-                }                                                                      \
-                print_comma = true;                                                    \
-                print_param(identifier_of(param), [:variable_of(param):], core, name); \
-            }                                                                          \
-        }                                                                              \
-        fmt::println("");                                                              \
+#define print_trace()                                                                            \
+    do {                                                                                         \
+        if constexpr (!TRACE_CPU) {                                                              \
+            break;                                                                               \
+        }                                                                                        \
+        static constexpr auto fn = std::meta::current_function();                                \
+        static constexpr auto params = define_static_array(parameters_of(fn));                   \
+        if (raw_inst == 0) {                                                                     \
+            fmt::println("{:08x} {:08x}: nop", core.pc - 4, raw_inst);                           \
+            break;                                                                               \
+        }                                                                                        \
+        static constexpr auto name = inst_name(identifier_of(fn));                               \
+        if constexpr (identifier_of(fn).contains("bcond")) {                                     \
+            fmt::print("{:08x} {:08x}: {}{:<2}", core.pc - 4, raw_inst, name, link ? "al" : ""); \
+        } else {                                                                                 \
+            fmt::print("{:08x} {:08x}: {:<6}", core.pc - 4, raw_inst, name);                     \
+        }                                                                                        \
+        bool print_comma = false;                                                                \
+        template for (constexpr auto param : params)                                             \
+        {                                                                                        \
+            if constexpr (!has_identifier(param)) {                                              \
+                continue;                                                                        \
+            } else {                                                                             \
+                if (print_comma) {                                                               \
+                    fmt::print(", ");                                                            \
+                }                                                                                \
+                print_comma = true;                                                              \
+                print_param(identifier_of(param), [:variable_of(param):], core, cp0, name);      \
+            }                                                                                    \
+        }                                                                                        \
+        fmt::println("");                                                                        \
     } while (0)
 
 } // namespace
@@ -168,11 +192,10 @@ struct R3000Core<c>::Private {
         }
     };
 
-    void run(bool letLongjmpThrough);
-    void run_instruction();
+    void run(bool letLongjmpThrough, bool run_until_idle = false);
+    bool run_instruction(bool return_on_idle = false);
     void run_exception(ExceptionCode code);
     void handle_longjmp(auto&& fn, auto&& handle_longjmp_fn);
-    uint64_t run_returnFromException();
 
     void set_branch_target(r3000_ptr_t target, bool link, bool unconditional);
 
@@ -216,9 +239,10 @@ struct R3000Core<c>::Private {
     uint64_t run_bcond_bgez(uint32_t rs, uint32_t offset, bool link);
 
     uint64_t run_cop0_mfc0(uint32_t rd, uint32_t rt);
-    uint64_t run_cop0_cfc0(uint32_t rd, uint32_t rt);
+    uint64_t run_cop0_cfc0(uint32_t, uint32_t);
     uint64_t run_cop0_mtc0(uint32_t rd, uint32_t rt);
-    uint64_t run_cop0_ctc0(uint32_t rd, uint32_t rt);
+    uint64_t run_cop0_ctc0(uint32_t, uint32_t);
+    uint64_t run_cop0_rfe();
 
     uint64_t run_ij_j(uint32_t, uint32_t, uint32_t, uint32_t target);
     uint64_t run_ij_jal(uint32_t, uint32_t, uint32_t, uint32_t target);
@@ -390,7 +414,7 @@ void R3000Core<c>::Private::set_branch_target(r3000_ptr_t target, bool link, boo
 }
 
 template<R3000CoreConfig c>
-void R3000Core<c>::Private::run_instruction()
+bool R3000Core<c>::Private::run_instruction(bool return_on_idle)
 {
     // After execution of the instruction, set R0 back to 0 in case it was written.
     ScopeGuard reset_r0{[&] { core.gpr.n.r0 = 0; }};
@@ -403,13 +427,16 @@ void R3000Core<c>::Private::run_instruction()
     load_slot_tick();
     if (branch_slot_tick()) {
         // Idle jump. Fast forward.
+        if (return_on_idle) {
+            return true;
+        }
         timing.fast_forward();
     }
 
     if (auto const sr = cp0.reg.n.Status.fields;
         (cp0.imask & cp0.istat) && sr.IEc && (sr.IntMask & 4)) {
         run_exception(ExceptionCode::Interrupt);
-        return;
+        return false;
     }
 
     raw_inst = read_mem<r3000_ptr_t>(core.pc);
@@ -441,14 +468,20 @@ void R3000Core<c>::Private::run_instruction()
     if (dma.get_master_irq_flag()) {
         cp0.istat |= (1 << IRQ::DMA);
     }
+
+    return false;
 }
 
 template<R3000CoreConfig c>
 void R3000Core<c>::Private::run_exception(ExceptionCode code)
 {
     load_slot_flush();
-    HWAlignmentCheck::disable();
     ScopeGuard enable_check{[] { HWAlignmentCheck::enable(); }};
+    if constexpr (c.bios_mode == BiosMode::HLE) {
+        HWAlignmentCheck::disable();
+    } else {
+        enable_check.dismiss();
+    }
 
     auto& sr = cp0.reg.n.Status.fields;
     sr.IEo = sr.IEp;
@@ -463,7 +496,11 @@ void R3000Core<c>::Private::run_exception(ExceptionCode code)
         .IP = code == ExceptionCode::Interrupt ? 4u : 0u,
     };
 
-    cp0.reg.n.EPC = core.pc;
+    if (code == ExceptionCode::Syscall || code == ExceptionCode::Break) {
+        cp0.reg.n.EPC = core.pc - 4;
+    } else {
+        cp0.reg.n.EPC = core.pc;
+    }
 
     if (branch_slot.count > 0) {
         branch_slot.count = 0;
@@ -475,6 +512,8 @@ void R3000Core<c>::Private::run_exception(ExceptionCode code)
 
     if constexpr (c.bios_mode == BiosMode::HLE) {
         handle_longjmp([&] { bios.exception_handler(*parent); }, [](auto const&) {});
+    } else {
+        core.pc = 0x80000080;
     }
 }
 
@@ -486,17 +525,6 @@ void R3000Core<c>::Private::handle_longjmp(auto&& fn, auto&& handle_longjmp_fn)
     } catch (LongjmpException const& e) {
         handle_longjmp_fn(e);
     }
-}
-
-template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_returnFromException()
-{
-    auto& sr = cp0.reg.n.Status.fields;
-    sr.IEc = sr.IEp;
-    sr.KUc = sr.KUp;
-    sr.IEp = sr.IEo;
-    sr.KUp = sr.KUo;
-    return 1;
 }
 
 template<R3000CoreConfig c>
@@ -579,6 +607,7 @@ uint64_t R3000Core<c>::Private::run_r_inst(uint32_t function,
         // clang-format on
     } catch (InstructionException& ex) {
         ex.func_code = function;
+        fflush(stdout);
         throw;
     }
 }
@@ -601,10 +630,11 @@ uint64_t R3000Core<c>::Private::run_cop0_inst(uint32_t function, uint32_t rd, ui
 {
     // clang-format off
     switch (function) {
-        case 0: return run_cop0_mfc0(rd, rt);
-        case 2: return run_cop0_cfc0(rd, rt);
-        case 4: return run_cop0_mtc0(rd, rt);
-        case 6: return run_cop0_ctc0(rd, rt);
+        case 0:  return run_cop0_mfc0(rd, rt);
+        case 2:  return run_cop0_cfc0(rd, rt);
+        case 4:  return run_cop0_mtc0(rd, rt);
+        case 6:  return run_cop0_ctc0(rd, rt);
+        case 16: return run_cop0_rfe();
         default: throw InstructionException{16, uint16_t(function)};
     }
     // clang-format on
@@ -690,6 +720,7 @@ uint64_t R3000Core<c>::Private::run_ij_inst(uint32_t opcode,
         // clang-format on
     } catch (InstructionException& e) {
         e.opcode = opcode;
+        fflush(stdout);
         throw;
     }
 }
@@ -777,7 +808,7 @@ uint64_t R3000Core<c>::Private::run_r_syscall(uint32_t, uint32_t, uint32_t, uint
 {
     print_trace();
     run_exception(ExceptionCode::Syscall);
-    return 100;
+    return c.bios_mode == BiosMode::HLE ? 100 : 1;
 }
 
 template<R3000CoreConfig c>
@@ -785,7 +816,7 @@ uint64_t R3000Core<c>::Private::run_r_break(uint32_t, uint32_t, uint32_t, uint32
 {
     print_trace();
     run_exception(ExceptionCode::Break);
-    return 100;
+    return c.bios_mode == BiosMode::HLE ? 100 : 1;
 }
 
 template<R3000CoreConfig c>
@@ -1012,15 +1043,14 @@ template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_cop0_mfc0(uint32_t rd, uint32_t rt)
 {
     print_trace();
-    (void)rt, (void)rd;
+    load(rt, cp0.reg.r[rd]);
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_cop0_cfc0(uint32_t rd, uint32_t rt)
+uint64_t R3000Core<c>::Private::run_cop0_cfc0(uint32_t, uint32_t)
 {
     print_trace();
-    (void)rt, (void)rd;
     return 1;
 }
 
@@ -1028,15 +1058,26 @@ template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_cop0_mtc0(uint32_t rd, uint32_t rt)
 {
     print_trace();
-    (void)rt, (void)rd;
+    cp0.reg.r[rd] = core.gpr.r[rt];
     return 1;
 }
 
 template<R3000CoreConfig c>
-uint64_t R3000Core<c>::Private::run_cop0_ctc0(uint32_t rd, uint32_t rt)
+uint64_t R3000Core<c>::Private::run_cop0_ctc0(uint32_t, uint32_t)
 {
     print_trace();
-    (void)rt, (void)rd;
+    return 1;
+}
+
+template<R3000CoreConfig c>
+uint64_t R3000Core<c>::Private::run_cop0_rfe()
+{
+    print_trace();
+    auto& sr = cp0.reg.n.Status.fields;
+    sr.IEc = sr.IEp;
+    sr.KUc = sr.KUp;
+    sr.IEp = sr.IEo;
+    sr.KUp = sr.KUo;
     return 1;
 }
 
@@ -1349,16 +1390,19 @@ R3000Core<c>::~R3000Core() = default;
 template<R3000CoreConfig c>
 void R3000Core<c>::run()
 {
-    p->run(false);
+    p->run(false, true);
 }
 
 template<R3000CoreConfig c>
-void R3000Core<c>::Private::run(bool letLongjmpThrough)
+void R3000Core<c>::Private::run(bool letLongjmpThrough, bool run_until_idle)
 {
     Private::HWAlignmentCheck::enable();
     ScopeGuard align_check_guard{[] { Private::HWAlignmentCheck::disable(); }};
-    while (!return_from_callback_flag) {
-        handle_longjmp([this] { run_instruction(); },
+    bool reached_idle = false;
+    while (!reached_idle && !return_from_callback_flag) {
+        handle_longjmp([this,
+                        run_until_idle,
+                        &reached_idle] { reached_idle = run_instruction(run_until_idle); },
                        [&](auto const&) {
                            if (letLongjmpThrough) {
                                throw;
@@ -1396,27 +1440,32 @@ void R3000Core<c>::Private::fast_forward(std::chrono::microseconds pos,
     Private::HWAlignmentCheck::enable();
     ScopeGuard align_check_guard{[] { Private::HWAlignmentCheck::disable(); }};
 
-    while (timing.get_clock() < clk_target && std::chrono::steady_clock::now() < timeout) {
+    while (timing.get_clock() <= clk_target && std::chrono::steady_clock::now() < timeout) {
         handle_longjmp([this] { run_instruction(); }, [&](auto const&) {});
     }
 }
 
 template<R3000CoreConfig c>
-void R3000Core<c>::init(PSF& psf)
+void R3000Core<c>::init()
 {
     p->bus.init(this);
     p->dma.init(this);
     p->spu.init(this);
     p->timers.init(this);
+    p->bios.init(get_ram_buffer());
 
-    auto ram_buffer = get_ram_buffer();
-    auto const ram_image = std::move(psf.psx_ram);
-    std::copy_n(ram_image.data(), ram_image.size(), ram_buffer.data());
+    if constexpr (c.bios_mode == BiosMode::LLE) {
+        p->core.pc = 0xbfc00000;
+        run();
+    }
+}
 
+template<R3000CoreConfig c>
+void R3000Core<c>::load_psf(PSF& psf)
+{
+    psf.load(get_ram_buffer().span());
     p->core.pc = psf.entry_point;
     p->core.gpr.n.sp = psf.sp;
-
-    p->bios.init(ram_buffer);
 }
 
 template<R3000CoreConfig c>
@@ -1523,9 +1572,9 @@ CP0R& R3000Core<c>::cp0_regs()
 }
 
 template<R3000CoreConfig c>
-void R3000Core<c>::return_from_exception()
+void R3000Core<c>::restore_from_exception()
 {
-    p->run_returnFromException();
+    p->run_cop0_rfe();
 }
 
 template<R3000CoreConfig c>

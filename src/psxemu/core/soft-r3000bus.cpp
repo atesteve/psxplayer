@@ -8,10 +8,14 @@
 #include <fmt/format.h>
 
 #include <array>
+#include <fstream>
 
 namespace {
-constexpr uint32_t PSX_IO_SIZE = 8192;
+constexpr uint32_t PSX_IO_SIZE = 0x4000;
 constexpr auto PSX_IO_ADDRS = std::to_array<r3000_ptr_t>({0x1f801000, 0x9f801000, 0xbf801000});
+constexpr uint32_t PSX_CORE_REGS_SIZE = 512;
+constexpr uint32_t PSX_CORE_REGS_ADDR = 0xfffe0000;
+
 } // namespace
 
 struct SoftR3000Bus::Private {
@@ -22,6 +26,7 @@ struct SoftR3000Bus::Private {
     RegisterDispatcher dispatcher;
     alignas(uint32_t) std::array<uint8_t, 2 * 1024 * 1024 + 4> ram;
     alignas(uint32_t) std::array<uint8_t, 1024 + 4> scratchpad;
+    alignas(uint32_t) std::array<uint8_t, 512 * 1024> rom{};
     alignas(uint32_t) std::array<uint8_t, 8 * 1024> device_mem{};
 };
 
@@ -30,6 +35,11 @@ void SoftR3000Bus::Private::init(R3000* emu)
     this->emu = emu;
     dispatcher.init(emu);
     dispatcher.set_mem_space(device_mem.data());
+
+    // std::ifstream in{"resources/openbios-nocache.bin", std::ios_base::in | std::ios_base::binary};
+    // for (size_t i = 0; i < rom.size(); i++) {
+    //     rom[i] = in.get();
+    // }
 }
 
 uint8_t* SoftR3000Bus::get_mem_ptr()
@@ -46,6 +56,7 @@ void SoftR3000Bus::init(R3000* emu)
 {
     _p->init(emu);
     _ram = _p->ram.data();
+    _rom = _p->rom.data();
     _scratchpad = _p->scratchpad.data();
 }
 
@@ -64,6 +75,8 @@ Int SoftR3000Bus::handle_fault(r3000_ptr_t addr, AccessType type, Int value)
         } else {
             return _p->dispatcher.read_reg<Int>(reg_addr);
         }
+    } else if (addr >= PSX_CORE_REGS_ADDR) {
+        return 0;
     }
 
     throw AddressException{addr, type, int_width<Int>};

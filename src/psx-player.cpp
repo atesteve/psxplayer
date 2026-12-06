@@ -37,7 +37,9 @@ std::expected<std::unique_ptr<PsxPlayer>, std::string> PsxPlayer::build(std::fil
 
     std::unique_ptr<PsxPlayer> ret{new PsxPlayer};
     ret->_emu = R3000::build();
-    ret->_emu->init(*psf);
+    ret->_emu->init();
+    ret->_emu->load_psf(*psf);
+
     ret->_fadeout_start = psf->get_length();
     ret->_duration = ret->_fadeout_start + psf->get_fadeout_length();
     ret->_tags = std::move(psf->tags);
@@ -74,7 +76,7 @@ int64_t PsxPlayer::render_audio(std::span<int16_t> output, size_t n_samples)
             _control->playback_speed = prev_speed;
         }};
         _control->playback_speed = 10240;
-        _emu->fast_forward(_pos, 100ms);
+        _emu->fast_forward(_pos, 50ms);
         return 0;
     }
 

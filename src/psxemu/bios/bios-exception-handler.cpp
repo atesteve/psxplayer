@@ -51,7 +51,7 @@ void Bios::exception_handler(R3000& emu)
 
     emu.core() = state.saved_state.core;
     emu.cp0_regs().Status.fields = state.saved_state.sr;
-    emu.return_from_exception();
+    emu.restore_from_exception();
 }
 
 void Bios::init_exception_handlers()
@@ -81,6 +81,8 @@ uint32_t Bios::syscall_verifier(R3000& emu)
         return 0;
 
     case ExceptionCode::Syscall:
+        state.saved_state.core.pc += 4;
+
         switch (core.gpr.n.a0) {
         case 0: // Do nothing.
             break;

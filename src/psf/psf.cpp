@@ -9,6 +9,7 @@
 #include <zlib.h>
 #include <ctre.hpp>
 
+#include <spanstream>
 #include <fstream>
 #include <algorithm>
 #include <locale>
@@ -63,19 +64,19 @@ struct TagHeader {
 
 // clang-format on
 
-void copy_payload(PSXExeHeader const& exe_header,
-                  std::basic_string<uint8_t> const& payload,
-                  std::vector<uint8_t>& psx_ram)
+void load_psexe(PSXExeHeader const& exe_header,
+                std::vector<uint8_t> const& psexe,
+                std::span<uint8_t>& psx_ram)
 {
     // Copy the text section to the PSX RAM. Use (PSX_RAM_SIZE - 1) to mask off the top bits of
     // the destination address.
-    std::copy_n(payload.begin() + PSX_EXE_HEADER_SIZE,
+    std::copy_n(psexe.begin() + PSX_EXE_HEADER_SIZE,
                 exe_header.text_size,
                 psx_ram.begin() + (exe_header.text_addr & (PSX_RAM_SIZE - 1)));
 }
 
 std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
-                                                  std::vector<uint8_t>& psx_ram,
+                                                  std::vector<std::vector<uint8_t>>& psexe_queue,
                                                   int recursion_level)
 {
     if (recursion_level >= 4) {
@@ -128,7 +129,7 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
 
     // The module to return.
     PSF psf{};
-    std::basic_string<uint8_t> payload;
+    std::vector<uint8_t> payload;
     payload.resize(MAX_UNCOMPRESSED_SIZE);
 
     unsigned long destLen = payload.size();
@@ -140,7 +141,7 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
 
     payload.resize(destLen);
 
-    std::basic_istringstream iss{payload};
+    std::basic_ispanstream iss{std::span{payload}};
     auto const exe_header = parse<PSXExeHeader>(iss);
 
     if (!exe_header || exe_header->magic != "PS-X EXE") {
@@ -159,7 +160,7 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
 
     if (!tag_header || tag_header->magic != "[TAG]") {
         // There are no tags, so just copy the payload and return.
-        copy_payload(*exe_header, payload, psx_ram);
+        psexe_queue.emplace_back(std::move(payload));
         return psf;
     }
 
@@ -169,7 +170,7 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
     auto const load_psf_lib = [&](std::string lib_name) {
         std::ranges::replace(lib_name, '\\', '/');
         path.remove_filename();
-        return load_psf_internal(path / lib_name, psx_ram, recursion_level + 1);
+        return load_psf_internal(path / lib_name, psexe_queue, recursion_level + 1);
     };
 
     // PSF specifies that anything less or equal to 0x20 (i.e. ' ') is considered "whitespace".
@@ -201,8 +202,8 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
         psf.sp = ret->sp;
     }
 
-    // After _lib has been loaded, but before _libN, copy the payload onto the PSX ram.
-    copy_payload(*exe_header, payload, psx_ram);
+    // After _lib has been loaded, but before _libN, enqueue the payload.
+    psexe_queue.emplace_back(std::move(payload));
 
     // Now load "_libN" libraries.
     for (auto i = 2u; i < 10; i++) {
@@ -226,16 +227,23 @@ constexpr auto to = []<typename U>(U&& u) { return T{std::forward<U>(u)}; };
 
 std::expected<PSF, std::string> load_psf(std::filesystem::path path)
 {
-    std::vector<uint8_t> psx_ram;
-    psx_ram.resize(PSX_RAM_SIZE);
-
-    auto ret = load_psf_internal(std::move(path), psx_ram, 0);
+    std::vector<std::vector<uint8_t>> psexe_queue;
+    auto ret = load_psf_internal(std::move(path), psexe_queue, 0);
 
     if (ret) {
-        ret->psx_ram = std::move(psx_ram);
+        ret->psexe_queue = std::move(psexe_queue);
     }
 
     return ret;
+}
+
+void PSF::load(std::span<uint8_t> psx_ram) const
+{
+    for (auto const& psexe : psexe_queue) {
+        std::basic_ispanstream<uint8_t> iss{std::span{psexe}};
+        auto const exe_header = parse<PSXExeHeader>(iss);
+        load_psexe(*exe_header, psexe, psx_ram);
+    }
 }
 
 std::chrono::milliseconds PSF::get_length() const

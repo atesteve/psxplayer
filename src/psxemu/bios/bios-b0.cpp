@@ -174,7 +174,7 @@ Bios::noreturn Bios::returnFromException(R3000& emu)
 {
     emu.core() = state.saved_state.core;
     emu.cp0_regs().Status.fields = state.saved_state.sr;
-    emu.return_from_exception();
+    emu.restore_from_exception();
     throw LongjmpException{};
 }
 
