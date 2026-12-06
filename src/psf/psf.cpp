@@ -68,11 +68,14 @@ void load_psexe(PSXExeHeader const& exe_header,
                 std::vector<uint8_t> const& psexe,
                 std::span<uint8_t>& psx_ram)
 {
-    // Copy the text section to the PSX RAM. Use (PSX_RAM_SIZE - 1) to mask off the top bits of
-    // the destination address.
-    std::copy_n(psexe.begin() + PSX_EXE_HEADER_SIZE,
-                exe_header.text_size,
-                psx_ram.begin() + (exe_header.text_addr & (PSX_RAM_SIZE - 1)));
+    // Copy the text section to the PSX RAM. Use (PSX_RAM_SIZE - 1) to mask off the top bits of the
+    // destination address.
+    // Should copy only `exe_header.text_size` bytes, but some PSFs have payloads larger than the
+    // field, so copy everything. At least make sure we don't overflow the RAM.
+    auto const start_addr = exe_header.text_addr & (PSX_RAM_SIZE - 1);
+    auto const bytes_to_copy =
+        std::min(psexe.size() - PSX_EXE_HEADER_SIZE, PSX_RAM_SIZE - start_addr);
+    std::copy_n(psexe.begin() + PSX_EXE_HEADER_SIZE, bytes_to_copy, psx_ram.begin() + start_addr);
 }
 
 std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
@@ -148,10 +151,19 @@ std::expected<PSF, std::string> load_psf_internal(std::filesystem::path path,
         return std::unexpected{fmt::format("Invalid PSX EXE format: {}", path.string())};
     }
 
+    // Many PSFs have broken headers, the text_size field is unreliable. For that reason, we are
+    // just copying the complete payload into memory, and ignore the size field. At least check that
+    // the payload is big enough to hold the header.
+#if 0
     if (payload.size() < exe_header->text_size + PSX_EXE_HEADER_SIZE) {
         return std::unexpected{
             fmt::format("Text size is larger than the payload: {}", path.string())};
     }
+#else
+    if (payload.size() <= PSX_EXE_HEADER_SIZE) {
+        return std::unexpected{fmt::format("Payload is too small: {}", path.string())};
+    }
+#endif
 
     psf.entry_point = exe_header->entry_point;
     psf.sp = exe_header->sp;
@@ -243,6 +255,19 @@ void PSF::load(std::span<uint8_t> psx_ram) const
         std::basic_ispanstream<uint8_t> iss{std::span{psexe}};
         auto const exe_header = parse<PSXExeHeader>(iss);
         load_psexe(*exe_header, psexe, psx_ram);
+    }
+
+    // Patches and hacks.
+    auto get_u32 = [&] (uint32_t addr) -> uint32_t& {
+        return *(uint32_t*)(&psx_ram[addr & (psx_ram.size() - 1)]);
+    };
+
+    // Conditional jump in the slot of a load intruction.
+    if (get_u32(0x801778c0) == 0x8d220014 && get_u32(0x801778c4) == 0x1040001a) {
+        for (uint32_t addr = 0x801778b0; addr < 0x801778c0; addr += 4) {
+            get_u32(addr) = get_u32(addr + 4);
+        }
+        get_u32(0x801778c0) = 0;
     }
 }
 
