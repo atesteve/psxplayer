@@ -277,6 +277,10 @@ void PlayerController::fast_timer_fired()
         return std::sqrt(rms / std::size(buf));
     };
 
+    if (!_player) {
+        return;
+    }
+
     if (_state == State::Playing) {
         auto const window = _player->get_master_window();
         emit sound_level_changed(compute_rms(window.first) / 32768,
