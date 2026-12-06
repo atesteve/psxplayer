@@ -161,7 +161,9 @@ struct R3000Core<c>::Private {
     explicit Private(R3000Core<c>* parent)
         : parent{parent}
     {
-        load_slot.enabled = 0;
+        if constexpr (c.load_delay) {
+            load_slot.enabled = 0;
+        }
     }
 
     struct HWAlignmentCheck {
@@ -319,22 +321,26 @@ struct R3000Core<c>::Private {
 
     void load_slot_tick()
     {
-        if (!load_slot.enabled) {
-            return;
-        }
-        load_slot.enabled--;
-        if (!load_slot.enabled) {
-            core.gpr.r[load_slot.rt] = load_slot.value;
+        if constexpr (c.load_delay) {
+            if (!load_slot.enabled) {
+                return;
+            }
+            load_slot.enabled--;
+            if (!load_slot.enabled) {
+                core.gpr.r[load_slot.rt] = load_slot.value;
+            }
         }
     }
 
     void load_slot_flush()
     {
-        if (!load_slot.enabled) {
-            return;
+        if constexpr (c.load_delay) {
+            if (!load_slot.enabled) {
+                return;
+            }
+            load_slot.enabled = 0;
+            core.gpr.r[load_slot.rt] = load_slot.value;
         }
-        load_slot.enabled = 0;
-        core.gpr.r[load_slot.rt] = load_slot.value;
     }
 
     bool branch_slot_tick()
@@ -357,10 +363,14 @@ struct R3000Core<c>::Private {
 
     void load(uint32_t rt, uint32_t value)
     {
-        if (load_slot.enabled) {
-            core.gpr.r[load_slot.rt] = load_slot.value;
+        if constexpr (c.load_delay) {
+            if (load_slot.enabled) {
+                core.gpr.r[load_slot.rt] = load_slot.value;
+            }
+            load_slot = {rt, value};
+        } else {
+            core.gpr.r[rt] = value;
         }
-        load_slot = {rt, value};
     }
 
     struct CP0 {
@@ -381,13 +391,14 @@ struct R3000Core<c>::Private {
     using Bus =
         std::conditional_t<c.fault_check == FaultCheck::HARDWARE, MMAPR3000Bus, SoftR3000Bus>;
     using BiosM = std::conditional_t<c.bios_mode == BiosMode::HLE, Bios, DummyBios>;
+    using DelaySlot = std::conditional_t<c.load_delay, load_delay_slot, std::monostate>;
 
     Core core;
     CP0 cp0;
-    load_delay_slot load_slot;
+    [[no_unique_address]] DelaySlot load_slot;
     branch_delay_slot branch_slot;
     Bus bus;
-    BiosM bios;
+    [[no_unique_address]] BiosM bios;
     DMA dma;
     SPU spu;
     TimerHandler timers;
@@ -418,10 +429,6 @@ bool R3000Core<c>::Private::run_instruction(bool return_on_idle)
 {
     // After execution of the instruction, set R0 back to 0 in case it was written.
     ScopeGuard reset_r0{[&] { core.gpr.n.r0 = 0; }};
-
-    if (core.pc == 0) {
-        fmt::println("{}", core.pc);
-    }
 
     // Check load and branch delay slots.
     load_slot_tick();
@@ -815,8 +822,9 @@ template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_r_break(uint32_t, uint32_t, uint32_t, uint32_t)
 {
     print_trace();
-    run_exception(ExceptionCode::Break);
-    return c.bios_mode == BiosMode::HLE ? 100 : 1;
+    // run_exception(ExceptionCode::Break);
+    // return c.bios_mode == BiosMode::HLE ? 100 : 1;
+    return 1;
 }
 
 template<R3000CoreConfig c>
@@ -1260,8 +1268,12 @@ template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_lwl(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
     print_trace();
-    auto const prev_value =
-        load_slot.enabled && load_slot.rt == rt ? load_slot.value : core.gpr.r[rt];
+    uint32_t prev_value;
+    if constexpr (c.load_delay) {
+        prev_value = load_slot.enabled && load_slot.rt == rt ? load_slot.value : core.gpr.r[rt];
+    } else {
+        prev_value = core.gpr.r[rt];
+    }
     auto const addr = core.gpr.r[rs] + sign_extend_16(imm);
     auto const misalignment = addr & 0x3;
     auto const aligned_addr = addr & ~0x3;
@@ -1276,8 +1288,12 @@ template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_ij_lwr(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t)
 {
     print_trace();
-    auto const prev_value =
-        load_slot.enabled && load_slot.rt == rt ? load_slot.value : core.gpr.r[rt];
+    uint32_t prev_value;
+    if constexpr (c.load_delay) {
+        prev_value = load_slot.enabled && load_slot.rt == rt ? load_slot.value : core.gpr.r[rt];
+    } else {
+        prev_value = core.gpr.r[rt];
+    }
     auto const addr = core.gpr.r[rs] + sign_extend_16(imm);
     auto const misalignment = addr & 0x3;
     auto const aligned_addr = addr & ~0x3;
@@ -1715,6 +1731,10 @@ void R3000Core<c>::flush_reverb()
 
 std::unique_ptr<R3000> R3000::build()
 {
-    return std::make_unique<
-        R3000Core<{FaultCheck::SOFTWARE, AlignmentCheck::NO_CHECK, BiosMode::HLE}>>();
+    return std::make_unique<R3000Core<{
+        .fault_check = FaultCheck::SOFTWARE,
+        .alignment_check = AlignmentCheck::NO_CHECK,
+        .bios_mode = BiosMode::HLE,
+        .load_delay = false,
+    }>>();
 }

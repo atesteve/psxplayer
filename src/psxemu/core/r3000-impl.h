@@ -9,6 +9,7 @@ struct R3000CoreConfig {
     FaultCheck fault_check{};
     AlignmentCheck alignment_check{};
     BiosMode bios_mode{};
+    bool load_delay{true};
 };
 
 template<R3000CoreConfig>
