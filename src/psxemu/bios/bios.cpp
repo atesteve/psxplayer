@@ -126,6 +126,7 @@ std::unordered_map<uint32_t, BiosCall> const bios_fns = {
     {0xb00b, BCALL(testEvent)},
     {0xb00c, BCALL(enableEvent)},
     {0xb00d, BCALL(disableEvent)},
+    {0xb014, BCALL(noop, "stopPad")},
     {0xb019, BCALL(HookEntryInt)},
     {0xb017, BCALL(returnFromException)},
     {0xb032, BCALL(noop_return<-5>, "open")},
