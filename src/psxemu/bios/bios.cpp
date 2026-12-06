@@ -160,8 +160,9 @@ void Bios::run_bios_fn(R3000& emu, uint32_t group)
     auto const it = bios_fns.find(key);
 
     if (it == bios_fns.cend()) {
-        fmt::println("Unsupported bios call: {:x} {:x}", group, index);
-        throw std::exception{};
+        fmt::println("Unimplemented bios call: {:x} {:x}", group, index);
+        core.gpr.n.v0 = 0;
+        return;
     }
 
     auto const result = it->second.fn(*this, emu);
