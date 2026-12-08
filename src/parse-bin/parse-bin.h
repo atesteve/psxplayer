@@ -160,9 +160,40 @@ bool parse_int(std::basic_istream<CharT>& f, auto& data)
                     && std::endian::native != std::endian::little) ||
                   (std::is_same_v<Endianness::Big, E>
                     && std::endian::native != std::endian::big)) {
-        std::byteswap(data);
+        data = std::byteswap(data);
     }
     return true;
+}
+
+template<typename I, typename E, typename CharT>
+std::optional<I> parse_bitfield(std::basic_istream<CharT>& f, int size)
+{
+    std::array<uint8_t, sizeof(I)> buf;
+    std::optional<I> ret;
+
+    f.read(buf.data(), size);
+
+    if (f.gcount() != size) {
+        return ret;
+    }
+
+    ret = 0;
+
+    if constexpr (std::is_same_v<Endianness::Little, E>
+                    || (std::is_same_v<Endianness::Native, E>
+                        && std::endian::native == std::endian::little)) {
+        for (int i = size - 1; i >= 0; i--) {
+            *ret <<= 8;
+            *ret |= buf[i];
+        }
+    } else {
+        for (int i = 0; i < size; i++) {
+            *ret <<= 8;
+            *ret |= buf[i];
+        }
+    }
+
+    return ret;
 }
 
 template<typename Strt, typename CharT>
@@ -177,23 +208,36 @@ std::optional<Strt> parse(std::basic_istream<CharT>& f)
     Strt r;
 
     template for (constexpr auto member : members) {
-        auto& data = r.[:member:];
-        constexpr auto offset = [:get_annotation<Offset>(member):];
-        if constexpr (offset.offset != Offset::UNSET) {
-            f.seekg(offset.offset);
-        }
-        if constexpr (is_integral_type(type_of(member))) {
-            using annotation = [:type_of(get_annotation<Endianness>(member, default_endianness)):];
-            if (!parse_int<annotation>(f, data)) {
+        if constexpr (is_bit_field(member)) {
+            static_assert((bit_size_of(member) % 8) == 0, "Only full byte bitfields are supported");
+            using annotation =
+                        [:type_of(get_annotation<Endianness>(member, default_endianness)):];
+            using IntType = [:type_of(member):];
+            auto const parsed = parse_bitfield<IntType, annotation>(f, bit_size_of(member) / 8);
+            if (!parsed) {
                 return std::nullopt;
             }
-        } else if constexpr (is_same_type(type_of(member), ^^std::string)) {
-            constexpr auto annotation = [:get_annotation<StrDecodeMode>(member):];
-            if (!parse_string(f, data, annotation)) {
-                return std::nullopt;
-            }
+            r.[:member:] = *parsed;
         } else {
-            STATIC_ASSERT(false, "Unsupported type: {}", display_string_of(type_of(member)));
+            auto& data = r.[:member:];
+            constexpr auto offset = [:get_annotation<Offset>(member):];
+            if constexpr (offset.offset != Offset::UNSET) {
+                f.seekg(offset.offset);
+            }
+            if constexpr (is_integral_type(type_of(member))) {
+                using annotation =
+                        [:type_of(get_annotation<Endianness>(member, default_endianness)):];
+                if (!parse_int<annotation>(f, data)) {
+                    return std::nullopt;
+                }
+            } else if constexpr (is_same_type(type_of(member), ^^std::string)) {
+                constexpr auto annotation = [:get_annotation<StrDecodeMode>(member):];
+                if (!parse_string(f, data, annotation)) {
+                    return std::nullopt;
+                }
+            } else {
+                STATIC_ASSERT(false, "Unsupported type: {}", display_string_of(type_of(member)));
+            }
         }
     }
 

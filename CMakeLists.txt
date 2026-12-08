@@ -53,6 +53,8 @@ set(TARGET_SRC
   src/channel-mapper/square-mapper.h
   src/channel-mapper/square-retro-mapper.cpp
   src/channel-mapper/square-retro-mapper.h
+  src/channel-mapper/generic-mapper.cpp
+  src/channel-mapper/generic-mapper.h
   src/psxemu/core/r3000.cpp
   src/psxemu/core/r3000.h
   src/psxemu/core/mmap-r3000bus.cpp

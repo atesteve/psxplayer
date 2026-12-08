@@ -5,6 +5,7 @@
 #include "square-mapper.h"
 #include "square-retro-mapper.h"
 #include "null-mapper.h"
+#include "generic-mapper.h"
 
 #include "psxemu/core/r3000.h"
 
@@ -64,7 +65,7 @@ std::unique_ptr<ChannelMapper>
 {
     auto const it = builder_map.find(game_name);
     if (it == builder_map.end()) {
-        return std::make_unique<NullMapper>(24);
+        return GenericMapper::get(emu);
     }
     return it->second(emu, title);
 }
