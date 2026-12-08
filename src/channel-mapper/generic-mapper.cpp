@@ -157,7 +157,7 @@ std::optional<std::vector<InstrumentEvent>> decode_seqp(std::basic_istream<uint8
                 ret.push_back({
                     .channel = uint8_t(status & 0x0f),
                     .instrument = c,
-                    .on_off = status_type == 0x90 && c2 != 0,
+                    .on_off = status_type == 0x9 && c2 != 0,
                 });
             } else {
                 iss.seekg(seq_event_lengths[status_type - 8] - 1, std::ios::cur);
