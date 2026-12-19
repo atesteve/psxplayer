@@ -18,7 +18,7 @@ constexpr std::array TIMER_IRQ_MASK{
 
 }
 
-void Bios::exception_handler(R3000& emu)
+void HLEBios::exception_handler(R3000& emu)
 {
     auto const& cp0 = emu.cp0_regs();
 
@@ -54,7 +54,7 @@ void Bios::exception_handler(R3000& emu)
     emu.restore_from_exception();
 }
 
-void Bios::init_exception_handlers()
+void HLEBios::init_exception_handlers()
 {
     irq_handlers[0].emplace_back(IRQHandler{
         .verifier = [this](R3000& emu) { return syscall_verifier(emu); },
@@ -72,7 +72,7 @@ void Bios::init_exception_handlers()
     });
 }
 
-uint32_t Bios::syscall_verifier(R3000& emu)
+uint32_t HLEBios::syscall_verifier(R3000& emu)
 {
     auto& core = emu.core();
     auto& cp0 = emu.cp0_regs();
@@ -115,7 +115,7 @@ uint32_t Bios::syscall_verifier(R3000& emu)
     return 0;
 }
 
-uint32_t Bios::timer_verifier(R3000& emu, uint32_t timer)
+uint32_t HLEBios::timer_verifier(R3000& emu, uint32_t timer)
 {
     auto const irq_mask = TIMER_IRQ_MASK[timer];
     if ((emu.imask() & irq_mask) == 0 || (emu.istat() & irq_mask) == 0) {
@@ -125,7 +125,7 @@ uint32_t Bios::timer_verifier(R3000& emu, uint32_t timer)
     return 1;
 }
 
-void Bios::timer_handler(R3000& emu, uint32_t timer)
+void HLEBios::timer_handler(R3000& emu, uint32_t timer)
 {
     if (!state.timer_auto_ack[timer]) {
         return;
@@ -135,7 +135,7 @@ void Bios::timer_handler(R3000& emu, uint32_t timer)
     returnFromException(emu);
 }
 
-uint32_t Bios::irq_verifier(R3000& emu)
+uint32_t HLEBios::irq_verifier(R3000& emu)
 {
     uint64_t total_cycles = 100;
     auto istat = emu.istat();
@@ -155,7 +155,7 @@ uint32_t Bios::irq_verifier(R3000& emu)
     return 0;
 }
 
-int32_t Bios::setTimerAutoAck(uint32_t timer, int32_t value)
+int32_t HLEBios::setTimerAutoAck(uint32_t timer, int32_t value)
 {
     if (timer > std::size(state.timer_auto_ack)) {
         throw AddressException{};

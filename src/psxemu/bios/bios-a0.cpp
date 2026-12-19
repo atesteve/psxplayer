@@ -5,7 +5,7 @@
 
 #include <cstring>
 
-uint32_t Bios::setjmp(R3000& emu, EmuBuffer<psx_jmp_buf> buf)
+uint32_t HLEBios::setjmp(R3000& emu, EmuBuffer<psx_jmp_buf> buf)
 {
     auto const& regs = emu.core().gpr;
     *buf = {
@@ -25,7 +25,7 @@ uint32_t Bios::setjmp(R3000& emu, EmuBuffer<psx_jmp_buf> buf)
     return 0;
 }
 
-Bios::noreturn Bios::longjmp(R3000& emu, EmuBuffer<psx_jmp_buf> buf, uint32_t ret)
+HLEBios::noreturn HLEBios::longjmp(R3000& emu, EmuBuffer<psx_jmp_buf> buf, uint32_t ret)
 {
     auto& core = emu.core();
     core.gpr.n.ra = buf->ra;
@@ -45,7 +45,7 @@ Bios::noreturn Bios::longjmp(R3000& emu, EmuBuffer<psx_jmp_buf> buf, uint32_t re
     throw LongjmpException{};
 }
 
-r3000_ptr_t Bios::strcat(R3000& emu, r3000_ptr_t dst, r3000_ptr_t src)
+r3000_ptr_t HLEBios::strcat(R3000& emu, r3000_ptr_t dst, r3000_ptr_t src)
 {
     size_t p = 0;
     while (emu.read_mem<uint8_t>(dst + p)) {
@@ -55,7 +55,7 @@ r3000_ptr_t Bios::strcat(R3000& emu, r3000_ptr_t dst, r3000_ptr_t src)
     return dst;
 }
 
-r3000_ptr_t Bios::strcpy(R3000& emu, r3000_ptr_t dst, r3000_ptr_t src)
+r3000_ptr_t HLEBios::strcpy(R3000& emu, r3000_ptr_t dst, r3000_ptr_t src)
 {
     size_t p = 0;
     uint8_t c;
@@ -67,7 +67,7 @@ r3000_ptr_t Bios::strcpy(R3000& emu, r3000_ptr_t dst, r3000_ptr_t src)
     return dst + p;
 }
 
-r3000_ptr_t Bios::bzero(R3000& emu, r3000_ptr_t ptr, int32_t n)
+r3000_ptr_t HLEBios::bzero(R3000& emu, r3000_ptr_t ptr, int32_t n)
 {
     if (!ptr || n <= 0) {
         return 0;
@@ -77,14 +77,14 @@ r3000_ptr_t Bios::bzero(R3000& emu, r3000_ptr_t ptr, int32_t n)
     return ptr;
 }
 
-r3000_ptr_t Bios::memset(R3000& emu, r3000_ptr_t s, int32_t c, uint32_t n)
+r3000_ptr_t HLEBios::memset(R3000& emu, r3000_ptr_t s, int32_t c, uint32_t n)
 {
     auto buf = emu.get_buffer(s, n);
     ::memset(&buf[0], c, n);
     return s;
 }
 
-r3000_ptr_t Bios::memcpy(R3000& emu, r3000_ptr_t d, r3000_ptr_t s, uint32_t n)
+r3000_ptr_t HLEBios::memcpy(R3000& emu, r3000_ptr_t d, r3000_ptr_t s, uint32_t n)
 {
     auto dst = emu.get_buffer(d, n);
     auto src = emu.get_buffer(s, n);

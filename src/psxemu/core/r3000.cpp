@@ -382,15 +382,9 @@ struct R3000Core<c>::Private {
         uint32_t imask{};
     };
 
-    struct DummyBios {
-        void init(...) {}
-        void take_snapshot(...) {}
-        void restore_snapshot(...) {}
-    };
-
     using Bus =
         std::conditional_t<c.fault_check == FaultCheck::HARDWARE, MMAPR3000Bus, SoftR3000Bus>;
-    using BiosM = std::conditional_t<c.bios_mode == BiosMode::HLE, Bios, DummyBios>;
+    using Bios = std::conditional_t<c.bios_mode == BiosMode::HLE, HLEBios, LLEBios>;
     using DelaySlot = std::conditional_t<c.load_delay, load_delay_slot, std::monostate>;
 
     Core core;
@@ -398,7 +392,7 @@ struct R3000Core<c>::Private {
     [[no_unique_address]] DelaySlot load_slot;
     branch_delay_slot branch_slot;
     Bus bus;
-    [[no_unique_address]] BiosM bios;
+    [[no_unique_address]] Bios bios;
     DMA dma;
     SPU spu;
     TimerHandler timers;
@@ -1468,7 +1462,7 @@ void R3000Core<c>::init()
     p->dma.init(this);
     p->spu.init(this);
     p->timers.init(this);
-    p->bios.init(get_ram_buffer());
+    p->bios.init(this);
 
     if constexpr (c.bios_mode == BiosMode::LLE) {
         p->core.pc = 0xbfc00000;
@@ -1727,6 +1721,14 @@ template<R3000CoreConfig c>
 void R3000Core<c>::flush_reverb()
 {
     p->spu.flush_reverb();
+}
+
+template<R3000CoreConfig c>
+void R3000Core<c>::load_bios(std::filesystem::path path)
+{
+    if constexpr (c.bios_mode == BiosMode::LLE) {
+        p->bus.load_bios(std::move(path));
+    }
 }
 
 std::unique_ptr<R3000> R3000::build()

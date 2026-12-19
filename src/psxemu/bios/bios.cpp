@@ -18,13 +18,13 @@ constexpr r3000_ptr_t C0TableLocation = 0x800;
 constexpr r3000_ptr_t BuildIdLocation = 0x1000;
 constexpr uint32_t BiosTableSize = 256 * sizeof(uint32_t);
 
-using bios_call_result = std::variant<std::monostate, uint32_t, Bios::noreturn>;
+using bios_call_result = std::variant<std::monostate, uint32_t, HLEBios::noreturn>;
 
 template<auto Fn, typename Signature>
 struct bcall_impl;
 
 template<auto Fn, typename Result, typename... Args>
-struct bcall_impl<Fn, Result (Bios::*)(Args...)> {
+struct bcall_impl<Fn, Result (HLEBios::*)(Args...)> {
 
     static uint32_t get_raw_arg(R3000 const& emu, Core const& core, size_t index)
     {
@@ -49,7 +49,7 @@ struct bcall_impl<Fn, Result (Bios::*)(Args...)> {
     }
 
     template<size_t... Ints>
-    static bios_call_result run(Bios& bios, R3000& emu, std::index_sequence<Ints...>)
+    static bios_call_result run(HLEBios& bios, R3000& emu, std::index_sequence<Ints...>)
     {
         constexpr bool sub_one = std::is_same_v<Args...[0], R3000&>;
         auto const& core = emu.core();
@@ -65,7 +65,7 @@ struct bcall_impl<Fn, Result (Bios::*)(Args...)> {
         }
     }
 
-    static bios_call_result run(Bios& bios, R3000&, std::index_sequence<>)
+    static bios_call_result run(HLEBios& bios, R3000&, std::index_sequence<>)
     {
         if constexpr (std::is_void_v<Result>) {
             std::invoke(Fn, bios);
@@ -75,20 +75,20 @@ struct bcall_impl<Fn, Result (Bios::*)(Args...)> {
         }
     }
 
-    static bios_call_result run(Bios& bios, R3000& emu)
+    static bios_call_result run(HLEBios& bios, R3000& emu)
     {
         return run(bios, emu, std::make_index_sequence<sizeof...(Args)>{});
     }
 };
 
 template<auto Fn>
-bios_call_result bcall(Bios& bios, R3000& emu)
+bios_call_result bcall(HLEBios& bios, R3000& emu)
 {
     return bcall_impl<Fn, decltype(Fn)>::run(bios, emu);
 }
 
 struct BiosCall {
-    consteval BiosCall(bios_call_result (*fn)(Bios& bios, R3000& emu),
+    consteval BiosCall(bios_call_result (*fn)(HLEBios& bios, R3000& emu),
                        std::string_view name1,
                        std::string_view name2 = "")
     {
@@ -96,11 +96,11 @@ struct BiosCall {
         this->name = name2.empty() ? name1 : name2;
     }
 
-    bios_call_result (*fn)(Bios& bios, R3000& emu);
+    bios_call_result (*fn)(HLEBios& bios, R3000& emu);
     std::string_view name;
 };
 
-#define BCALL(name, ...) {bcall<&Bios::name>, #name, __VA_ARGS__}
+#define BCALL(name, ...) {bcall<&HLEBios::name>, #name, __VA_ARGS__}
 
 std::unordered_map<uint32_t, BiosCall> const bios_fns = {
     {0xa00b, BCALL(noop_return<BuildIdLocation>, "OBHandler")},
@@ -146,7 +146,7 @@ std::unordered_map<uint32_t, BiosCall> const bios_fns = {
 
 } // namespace
 
-void Bios::run_bios_fn(R3000& emu, uint32_t group)
+void HLEBios::run_bios_fn(R3000& emu, uint32_t group)
 {
     auto& core = emu.core();
 
@@ -177,8 +177,10 @@ void Bios::run_bios_fn(R3000& emu, uint32_t group)
     });
 }
 
-void Bios::init(EmuBuffer<uint8_t> ram)
+void HLEBios::init(R3000* emu)
 {
+    auto ram = emu->get_ram_buffer();
+
     init_exception_handlers();
 
     // These are "special" instructions interpretable by the emulator.
@@ -208,12 +210,17 @@ void Bios::init(EmuBuffer<uint8_t> ram)
     std::ranges::copy("blahblah", buildId->strings);
 }
 
-void Bios::take_snapshot(SnapshotSerializer& s)
+void HLEBios::take_snapshot(SnapshotSerializer& s)
 {
     s.serialize(state);
 }
 
-void Bios::restore_snapshot(SnapshotDeserializer& s)
+void HLEBios::restore_snapshot(SnapshotDeserializer& s)
 {
     s.deserialize(state);
+}
+
+void LLEBios::init(R3000* emu)
+{
+    emu->load_bios("");
 }

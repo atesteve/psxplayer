@@ -16,11 +16,16 @@ constexpr auto PSX_IO_ADDRS = std::to_array<r3000_ptr_t>({0x1f801000, 0x9f801000
 constexpr uint32_t PSX_CORE_REGS_SIZE = 512;
 constexpr uint32_t PSX_CORE_REGS_ADDR = 0xfffe0000;
 
+constexpr uint8_t BIOS_IMG[] = {
+#embed "openbios-nocache.bin"
+};
+
 } // namespace
 
 struct SoftR3000Bus::Private {
     // Use an initialization function instead of a constructor so that the destructor always runs.
     void init(R3000* emu);
+    void load_bios(std::filesystem::path path);
 
     R3000* emu;
     RegisterDispatcher dispatcher;
@@ -35,11 +40,18 @@ void SoftR3000Bus::Private::init(R3000* emu)
     this->emu = emu;
     dispatcher.init(emu);
     dispatcher.set_mem_space(device_mem.data());
+}
 
-    // std::ifstream in{"resources/openbios-nocache.bin", std::ios_base::in | std::ios_base::binary};
-    // for (size_t i = 0; i < rom.size(); i++) {
-    //     rom[i] = in.get();
-    // }
+void SoftR3000Bus::Private::load_bios(std::filesystem::path path)
+{
+    if (path.empty()) {
+        std::ranges::copy(BIOS_IMG, rom.begin());
+        return;
+    }
+    std::ifstream in{path, std::ios_base::in | std::ios_base::binary};
+    for (size_t i = 0; i < rom.size(); i++) {
+        rom[i] = in.get();
+    }
 }
 
 uint8_t* SoftR3000Bus::get_mem_ptr()
@@ -58,6 +70,11 @@ void SoftR3000Bus::init(R3000* emu)
     _ram = _p->ram.data();
     _rom = _p->rom.data();
     _scratchpad = _p->scratchpad.data();
+}
+
+void SoftR3000Bus::load_bios(std::filesystem::path path)
+{
+    _p->load_bios(std::move(path));
 }
 
 template<std::integral Int>

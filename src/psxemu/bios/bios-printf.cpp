@@ -53,7 +53,7 @@ void print(const char* data, int n, void*)
 
 } // namespace
 
-int32_t Bios::printf(R3000& emu, r3000_ptr_t fmt)
+int32_t HLEBios::printf(R3000& emu, r3000_ptr_t fmt)
 {
     R3000_xva_list va{&emu};
     char* fmt_ptr = va.get_char_ptr(fmt);

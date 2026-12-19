@@ -63,7 +63,7 @@ enum event_spec {
 
 } // namespace
 
-void Bios::deliverEvent(R3000& emu, uint32_t clazz, uint32_t spec)
+void HLEBios::deliverEvent(R3000& emu, uint32_t clazz, uint32_t spec)
 {
     for (auto& event : state.events) {
         if (event.flags != EVENT_FLAG_ENABLED || event.clazz != clazz || event.spec != spec) {
@@ -78,7 +78,7 @@ void Bios::deliverEvent(R3000& emu, uint32_t clazz, uint32_t spec)
     }
 }
 
-uint32_t Bios::openEvent(uint32_t clazz, uint32_t spec, uint32_t mode, uint32_t handler)
+uint32_t HLEBios::openEvent(uint32_t clazz, uint32_t spec, uint32_t mode, uint32_t handler)
 {
     auto const it = std::ranges::find_if(state.events,
                                          [&](auto const& e) { return e.flags == EVENT_FLAG_FREE; });
@@ -97,7 +97,7 @@ uint32_t Bios::openEvent(uint32_t clazz, uint32_t spec, uint32_t mode, uint32_t 
     return id;
 }
 
-int32_t Bios::closeEvent(uint32_t event)
+int32_t HLEBios::closeEvent(uint32_t event)
 {
     auto const index = event & 0xf;
     if (index >= state.events.size()) {
@@ -107,7 +107,7 @@ int32_t Bios::closeEvent(uint32_t event)
     return 1;
 }
 
-int32_t Bios::waitEvent(R3000& emu, uint32_t event)
+int32_t HLEBios::waitEvent(R3000& emu, uint32_t event)
 {
     auto const index = event & 0xf;
     if (index >= state.events.size()) {
@@ -132,7 +132,7 @@ int32_t Bios::waitEvent(R3000& emu, uint32_t event)
     return 0;
 }
 
-int32_t Bios::enableEvent(uint32_t event)
+int32_t HLEBios::enableEvent(uint32_t event)
 {
     auto const index = event & 0xf;
     if (index >= state.events.size()) {
@@ -142,7 +142,7 @@ int32_t Bios::enableEvent(uint32_t event)
     return 1;
 }
 
-int32_t Bios::disableEvent(uint32_t event)
+int32_t HLEBios::disableEvent(uint32_t event)
 {
     auto const index = event & 0xf;
     if (index >= state.events.size()) {
@@ -152,7 +152,7 @@ int32_t Bios::disableEvent(uint32_t event)
     return 1;
 }
 
-int32_t Bios::testEvent(uint32_t event)
+int32_t HLEBios::testEvent(uint32_t event)
 {
     auto const index = event & 0xf;
     if (index >= state.events.size()) {
@@ -165,12 +165,12 @@ int32_t Bios::testEvent(uint32_t event)
     return 0;
 }
 
-void Bios::HookEntryInt(EmuBuffer<psx_jmp_buf> buf)
+void HLEBios::HookEntryInt(EmuBuffer<psx_jmp_buf> buf)
 {
     state.unhandled_irq_farjmp = buf;
 }
 
-Bios::noreturn Bios::returnFromException(R3000& emu)
+HLEBios::noreturn HLEBios::returnFromException(R3000& emu)
 {
     emu.core() = state.saved_state.core;
     emu.cp0_regs().Status.fields = state.saved_state.sr;
@@ -178,7 +178,7 @@ Bios::noreturn Bios::returnFromException(R3000& emu)
     throw LongjmpException{};
 }
 
-int32_t Bios::puts(R3000& emu, r3000_ptr_t str)
+int32_t HLEBios::puts(R3000& emu, r3000_ptr_t str)
 {
     char c;
     while ((c = emu.read_mem<uint8_t>(str++))) {

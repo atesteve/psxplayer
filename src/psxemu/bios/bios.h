@@ -23,7 +23,7 @@ struct psx_jmp_buf {
     uint32_t gp;
 };
 
-class Bios {
+class HLEBios {
 public:
     struct noreturn {};
 
@@ -62,7 +62,7 @@ public:
     int32_t puts(R3000& emu, r3000_ptr_t str);
 
     void exception_handler(R3000& emu);
-    void init(EmuBuffer<uint8_t> ram);
+    void init(R3000* emu);
     void init_exception_handlers();
 
     uint32_t syscall_verifier(R3000& emu);
@@ -100,4 +100,11 @@ public:
     State state;
     // TODO: may need to snapshot these.
     std::array<std::vector<IRQHandler>, 4> irq_handlers;
+};
+
+class LLEBios {
+public:
+    void init(R3000* emu);
+    void take_snapshot(...) {}
+    void restore_snapshot(...) {}
 };

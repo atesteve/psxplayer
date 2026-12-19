@@ -67,6 +67,7 @@ public:
     void set_sw_hook(std::move_only_function<void(R3000*, uint32_t, uint32_t, uint32_t)>) override;
 
     void flush_reverb() override;
+    void load_bios(std::filesystem::path path) override;
 
 private:
     struct Private;
