@@ -466,10 +466,6 @@ bool R3000Core<c>::Private::run_instruction(bool return_on_idle)
     timing.advance_clock(cycles);
     timing.run_events();
 
-    if (dma.get_master_irq_flag()) {
-        cp0.istat |= (1 << IRQ::DMA);
-    }
-
     return false;
 }
 

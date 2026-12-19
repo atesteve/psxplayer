@@ -19,7 +19,6 @@ public:
     uint32_t read_reg(r3000_ptr_t addr);
 
     void request_transfer(uint32_t channel, bool request);
-    bool get_master_irq_flag();
 
     void take_snapshot(SnapshotSerializer& s);
     void restore_snapshot(SnapshotDeserializer& s);

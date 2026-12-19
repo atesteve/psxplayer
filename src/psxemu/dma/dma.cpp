@@ -172,6 +172,9 @@ void DMA::Private::update_dicr()
     auto& fields = reg->dicr.fields;
     fields.intr_master_flag =
         fields.bus_error || (fields.intr_en && fields.intr_flag && fields.intr_mask);
+    if (fields.intr_master_flag) {
+        emu->istat() |= (1 << IRQ::DMA);
+    }
 }
 
 void DMA::Private::attempt_transfer(uint32_t ch)
@@ -315,11 +318,6 @@ uint32_t DMA::read_reg(r3000_ptr_t addr)
 void DMA::request_transfer(uint32_t channel, bool request)
 {
     _p->device_dma_request[channel] = request;
-}
-
-bool DMA::get_master_irq_flag()
-{
-    return _p->reg->dicr.fields.intr_master_flag;
 }
 
 void DMA::init(R3000* emu)
