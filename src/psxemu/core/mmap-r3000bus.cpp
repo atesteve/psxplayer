@@ -20,6 +20,7 @@
 #include <csignal>
 #include <vector>
 #include <debugging>
+#include <fstream>
 
 namespace {
 
@@ -35,11 +36,14 @@ constexpr auto PSX_RAM_ADDRS = std::to_array<r3000_ptr_t>({
 });
 // clang-format on
 // It's 1024 bytes, not 4096, but we are limited by the page size.
-constexpr uint32_t PSX_SPAD_SIZE = 4096;
+constexpr uint32_t PSX_SPAD_SIZE = 0x1000;
 constexpr auto PSX_SPAD_ADDRS = std::to_array<r3000_ptr_t>({0x1f800000, 0x9f800000});
 
-constexpr uint32_t PSX_IO_SIZE = 8192;
+constexpr uint32_t PSX_IO_SIZE = 0x4000;
 constexpr auto PSX_IO_ADDRS = std::to_array<r3000_ptr_t>({0x1f801000, 0x9f801000, 0xbf801000});
+
+constexpr uint32_t PSX_ROM_SIZE = 512 * 1024;
+constexpr auto PSX_ROM_ADDRS = std::to_array<r3000_ptr_t>({0x1fc00000, 0x9fc00000, 0xbfc00000});
 
 // When debugging, since we are expecting SIGSEGV to occur during normal program execution, we
 // disable SIGSEGV with `handle SIGSEGV nostop noprint pass` or similar. Unfortunately, that means
@@ -215,6 +219,7 @@ struct MMAPR3000Bus::Private {
 
     // Use an initialization function instead of a constructor so that the destructor always runs.
     void init(R3000* emu);
+    void load_bios(std::filesystem::path path);
 
     template<std::integral Int>
     Int sigsegv_handler(void* ptr, AccessType type, Int value = 0);
@@ -228,6 +233,7 @@ struct MMAPR3000Bus::Private {
     uint8_t* mem_space = nullptr;
     int ram_memfd = -1;
     int spad_memfd = -1;
+    int rom_memfd = -1;
     R3000* emu;
     RegisterDispatcher dispatcher;
     alignas(uint32_t) std::array<uint8_t, PSX_IO_SIZE> device_mem{};
@@ -253,9 +259,31 @@ void MMAPR3000Bus::Private::init(R3000* emu)
 
     map_memory("psx-ram", ram_memfd, mem_space, PSX_RAM_SIZE, PSX_RAM_ADDRS);
     map_memory("psx-scratchpad", spad_memfd, mem_space, PSX_SPAD_SIZE, PSX_SPAD_ADDRS);
+    map_memory("psx-rom", rom_memfd, mem_space, PSX_ROM_SIZE, PSX_ROM_ADDRS, PROT_READ);
     // Keep device memory outside the address space, with read and write permissions. This way,
     // there is no need to call mprotect. The memory can be just an std::vector;
     dispatcher.set_mem_space(device_mem.data());
+}
+
+void MMAPR3000Bus::Private::load_bios(std::filesystem::path path)
+{
+    // The ROM is read-only, we have to allow writes to load the bios in.
+    auto* const addr = mem_space + PSX_ROM_ADDRS[0];
+    std::span<uint8_t> const span{addr, PSX_ROM_SIZE};
+
+    if (mprotect(addr, PSX_ROM_SIZE, PROT_READ | PROT_WRITE)) {
+        throw_errno(fmt::format("Can't change protection of rom mapping"));
+    }
+    ScopeGuard reprotect{[&] { mprotect(addr, PSX_ROM_SIZE, PROT_READ); }};
+
+    if (path.empty()) {
+        std::ranges::copy(BIOS_IMG, span.begin());
+        return;
+    }
+    std::ifstream in{path, std::ios_base::in | std::ios_base::binary};
+    for (size_t i = 0; in && i < span.size(); i++) {
+        span[i] = in.get();
+    }
 }
 
 MMAPR3000Bus::Private::~Private()
@@ -265,6 +293,7 @@ MMAPR3000Bus::Private::~Private()
 
     unmap_memory(ram_memfd, mem_space, PSX_RAM_SIZE, PSX_RAM_ADDRS);
     unmap_memory(spad_memfd, mem_space, PSX_SPAD_SIZE, PSX_SPAD_ADDRS);
+    unmap_memory(rom_memfd, mem_space, PSX_ROM_SIZE, PSX_ROM_ADDRS);
 
     if (mem_space) {
         munmap(mem_space, MEMORY_SPACE_SIZE);
@@ -416,6 +445,11 @@ void MMAPR3000Bus::init(R3000* emu)
     _p->init(emu);
     _mem_space = _p->mem_space;
     _p->dispatcher.init(emu);
+}
+
+void MMAPR3000Bus::load_bios(std::filesystem::path path)
+{
+    _p->load_bios(std::move(path));
 }
 
 void MMAPR3000Bus::take_snapshot(SnapshotSerializer& s)

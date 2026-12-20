@@ -15,6 +15,7 @@ public:
     ~MMAPR3000Bus();
 
     void init(R3000* emu);
+    void load_bios(std::filesystem::path path);
 
     template<std::integral Int>
     Int read_mem(uint32_t addr) {

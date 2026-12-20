@@ -16,6 +16,8 @@
 #include <chrono>
 #include <functional>
 
+extern std::span<uint8_t const> const BIOS_IMG;
+
 enum class FaultCheck {
     SOFTWARE,
     HARDWARE,

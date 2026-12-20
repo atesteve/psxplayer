@@ -16,10 +16,6 @@ constexpr auto PSX_IO_ADDRS = std::to_array<r3000_ptr_t>({0x1f801000, 0x9f801000
 constexpr uint32_t PSX_CORE_REGS_SIZE = 512;
 constexpr uint32_t PSX_CORE_REGS_ADDR = 0xfffe0000;
 
-constexpr uint8_t BIOS_IMG[] = {
-#embed "openbios-nocache.bin"
-};
-
 } // namespace
 
 struct SoftR3000Bus::Private {
@@ -49,7 +45,7 @@ void SoftR3000Bus::Private::load_bios(std::filesystem::path path)
         return;
     }
     std::ifstream in{path, std::ios_base::in | std::ios_base::binary};
-    for (size_t i = 0; i < rom.size(); i++) {
+    for (size_t i = 0; in && i < rom.size(); i++) {
         rom[i] = in.get();
     }
 }

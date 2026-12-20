@@ -27,6 +27,12 @@
 
 using namespace std::literals;
 
+static uint8_t const BIOS_IMG_ARR[] = {
+#embed "openbios-nocache.bin"
+};
+
+std::span<uint8_t const> const BIOS_IMG = BIOS_IMG_ARR;
+
 namespace {
 
 // #define DEBUG_TRACE
