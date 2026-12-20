@@ -1689,9 +1689,9 @@ void R3000Core<c>::load_bios(std::filesystem::path path)
 std::unique_ptr<R3000> R3000::build()
 {
     return std::make_unique<R3000Core<{
-        .fault_check = FaultCheck::HARDWARE,
+        .fault_check = FaultCheck::SOFTWARE,
         .alignment_check = AlignmentCheck::NO_CHECK,
-        .bios_mode = BiosMode::LLE,
+        .bios_mode = BiosMode::HLE,
         .load_delay = false,
     }>>();
 }
