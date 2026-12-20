@@ -23,6 +23,8 @@ public:
 
     void init(R3000* emu);
     void load_bios(std::filesystem::path path);
+    // Cache isolation with the soft bus is implemented by the interpreter itself.
+    void isolate_cache(bool) {}
 
     template<std::integral Int>
     Int read_mem(r3000_ptr_t addr)

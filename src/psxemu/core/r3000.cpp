@@ -16,19 +16,19 @@
 #include <boost/container/static_vector.hpp>
 
 #include <cstdint>
+#include <cstddef>
 #include <concepts>
 #include <bit>
 #include <utility>
 #include <algorithm>
 #include <stdckdint.h>
 #include <bit>
-#include <vector>
 #include <meta>
 
 using namespace std::literals;
 
 static uint8_t const BIOS_IMG_ARR[] = {
-#embed "openbios-nocache.bin"
+#embed "openbios.bin"
 };
 
 std::span<uint8_t const> const BIOS_IMG = BIOS_IMG_ARR;
@@ -280,6 +280,7 @@ struct R3000Core<c>::Private {
     uint64_t run_ij_swr(uint32_t rs, uint32_t rt, uint32_t imm, uint32_t);
     uint64_t run_ij_bios(uint32_t, uint32_t, uint32_t imm, uint32_t);
     uint64_t run_ij_unk(uint32_t, uint32_t, uint32_t, uint32_t);
+    uint64_t run_ij_nop(uint32_t, uint32_t, uint32_t, uint32_t);
 
     size_t render_audio(std::span<int16_t> output,
                         size_t n_samples,
@@ -537,77 +538,25 @@ uint64_t R3000Core<c>::Private::run_r_inst(uint32_t function,
                                            uint32_t rt,
                                            uint32_t shift)
 {
+    using P = Private;
+    using r_inst_fn = uint64_t (P::*)(uint32_t, uint32_t, uint32_t, uint32_t);
+    static constexpr r_inst_fn fns[0x40]{
+        &P::run_r_sll,   &P::run_r_unk,  &P::run_r_srl,     &P::run_r_sra,   &P::run_r_sllv,
+        &P::run_r_unk,   &P::run_r_srlv, &P::run_r_srav,    &P::run_r_jr,    &P::run_r_jalr,
+        &P::run_r_unk,   &P::run_r_unk,  &P::run_r_syscall, &P::run_r_break, &P::run_r_unk,
+        &P::run_r_unk,   &P::run_r_mfhi, &P::run_r_mthi,    &P::run_r_mflo,  &P::run_r_mtlo,
+        &P::run_r_unk,   &P::run_r_unk,  &P::run_r_unk,     &P::run_r_unk,   &P::run_r_mult,
+        &P::run_r_multu, &P::run_r_div,  &P::run_r_divu,    &P::run_r_unk,   &P::run_r_unk,
+        &P::run_r_unk,   &P::run_r_unk,  &P::run_r_add,     &P::run_r_addu,  &P::run_r_sub,
+        &P::run_r_subu,  &P::run_r_and,  &P::run_r_or,      &P::run_r_xor,   &P::run_r_nor,
+        &P::run_r_unk,   &P::run_r_unk,  &P::run_r_slt,     &P::run_r_sltu,  &P::run_r_unk,
+        &P::run_r_unk,   &P::run_r_unk,  &P::run_r_unk,     &P::run_r_unk,   &P::run_r_unk,
+        &P::run_r_unk,   &P::run_r_unk,  &P::run_r_unk,     &P::run_r_unk,   &P::run_r_unk,
+        &P::run_r_unk,   &P::run_r_unk,  &P::run_r_unk,     &P::run_r_unk,   &P::run_r_unk,
+        &P::run_r_unk,   &P::run_r_unk,  &P::run_r_unk,     &P::run_r_unk};
+
     try {
-        // clang-format off
-        switch (function) {
-            case 0x00: return run_r_sll    (rd, rs, rt, shift);
-            case 0x01: return run_r_unk    (rd, rs, rt, shift);
-            case 0x02: return run_r_srl    (rd, rs, rt, shift);
-            case 0x03: return run_r_sra    (rd, rs, rt, shift);
-            case 0x04: return run_r_sllv   (rd, rs, rt, shift);
-            case 0x05: return run_r_unk    (rd, rs, rt, shift);
-            case 0x06: return run_r_srlv   (rd, rs, rt, shift);
-            case 0x07: return run_r_srav   (rd, rs, rt, shift);
-            case 0x08: return run_r_jr     (rd, rs, rt, shift);
-            case 0x09: return run_r_jalr   (rd, rs, rt, shift);
-            case 0x0a: return run_r_unk    (rd, rs, rt, shift);
-            case 0x0b: return run_r_unk    (rd, rs, rt, shift);
-            case 0x0c: return run_r_syscall(rd, rs, rt, shift);
-            case 0x0d: return run_r_break  (rd, rs, rt, shift);
-            case 0x0e: return run_r_unk    (rd, rs, rt, shift);
-            case 0x0f: return run_r_unk    (rd, rs, rt, shift);
-            case 0x10: return run_r_mfhi   (rd, rs, rt, shift);
-            case 0x11: return run_r_mthi   (rd, rs, rt, shift);
-            case 0x12: return run_r_mflo   (rd, rs, rt, shift);
-            case 0x13: return run_r_mtlo   (rd, rs, rt, shift);
-            case 0x14: return run_r_unk    (rd, rs, rt, shift);
-            case 0x15: return run_r_unk    (rd, rs, rt, shift);
-            case 0x16: return run_r_unk    (rd, rs, rt, shift);
-            case 0x17: return run_r_unk    (rd, rs, rt, shift);
-            case 0x18: return run_r_mult   (rd, rs, rt, shift);
-            case 0x19: return run_r_multu  (rd, rs, rt, shift);
-            case 0x1a: return run_r_div    (rd, rs, rt, shift);
-            case 0x1b: return run_r_divu   (rd, rs, rt, shift);
-            case 0x1c: return run_r_unk    (rd, rs, rt, shift);
-            case 0x1d: return run_r_unk    (rd, rs, rt, shift);
-            case 0x1e: return run_r_unk    (rd, rs, rt, shift);
-            case 0x1f: return run_r_unk    (rd, rs, rt, shift);
-            case 0x20: return run_r_add    (rd, rs, rt, shift);
-            case 0x21: return run_r_addu   (rd, rs, rt, shift);
-            case 0x22: return run_r_sub    (rd, rs, rt, shift);
-            case 0x23: return run_r_subu   (rd, rs, rt, shift);
-            case 0x24: return run_r_and    (rd, rs, rt, shift);
-            case 0x25: return run_r_or     (rd, rs, rt, shift);
-            case 0x26: return run_r_xor    (rd, rs, rt, shift);
-            case 0x27: return run_r_nor    (rd, rs, rt, shift);
-            case 0x28: return run_r_unk    (rd, rs, rt, shift);
-            case 0x29: return run_r_unk    (rd, rs, rt, shift);
-            case 0x2a: return run_r_slt    (rd, rs, rt, shift);
-            case 0x2b: return run_r_sltu   (rd, rs, rt, shift);
-            case 0x2c: return run_r_unk    (rd, rs, rt, shift);
-            case 0x2d: return run_r_unk    (rd, rs, rt, shift);
-            case 0x2e: return run_r_unk    (rd, rs, rt, shift);
-            case 0x2f: return run_r_unk    (rd, rs, rt, shift);
-            case 0x30: return run_r_unk    (rd, rs, rt, shift);
-            case 0x31: return run_r_unk    (rd, rs, rt, shift);
-            case 0x32: return run_r_unk    (rd, rs, rt, shift);
-            case 0x33: return run_r_unk    (rd, rs, rt, shift);
-            case 0x34: return run_r_unk    (rd, rs, rt, shift);
-            case 0x35: return run_r_unk    (rd, rs, rt, shift);
-            case 0x36: return run_r_unk    (rd, rs, rt, shift);
-            case 0x37: return run_r_unk    (rd, rs, rt, shift);
-            case 0x38: return run_r_unk    (rd, rs, rt, shift);
-            case 0x39: return run_r_unk    (rd, rs, rt, shift);
-            case 0x3a: return run_r_unk    (rd, rs, rt, shift);
-            case 0x3b: return run_r_unk    (rd, rs, rt, shift);
-            case 0x3c: return run_r_unk    (rd, rs, rt, shift);
-            case 0x3d: return run_r_unk    (rd, rs, rt, shift);
-            case 0x3e: return run_r_unk    (rd, rs, rt, shift);
-            case 0x3f: return run_r_unk    (rd, rs, rt, shift);
-            // `function` is 6 bit wide, so it's impossible to receive anything higher than 0x3f (63).
-            default: std::unreachable();
-        }
-        // clang-format on
+        return std::invoke(fns[function], this, rd, rs, rt, shift);
     } catch (InstructionException& ex) {
         ex.func_code = function;
         fflush(stdout);
@@ -650,77 +599,68 @@ uint64_t R3000Core<c>::Private::run_ij_inst(uint32_t opcode,
                                             uint32_t imm,
                                             uint32_t target)
 {
+    using P = Private;
+    using ij_inst_fn = uint64_t (P::*)(uint32_t, uint32_t, uint32_t, uint32_t);
+
     try {
-        // clang-format off
-        switch (opcode) {
-            case 0x00: return run_ij_unk  (rs, rt, imm, target);
-            case 0x01: return run_ij_unk  (rs, rt, imm, target);
-            case 0x02: return run_ij_j    (rs, rt, imm, target);
-            case 0x03: return run_ij_jal  (rs, rt, imm, target);
-            case 0x04: return run_ij_beq  (rs, rt, imm, target);
-            case 0x05: return run_ij_bne  (rs, rt, imm, target);
-            case 0x06: return run_ij_blez (rs, rt, imm, target);
-            case 0x07: return run_ij_bgtz (rs, rt, imm, target);
-            case 0x08: return run_ij_addi (rs, rt, imm, target);
-            case 0x09: return run_ij_addiu(rs, rt, imm, target);
-            case 0x0a: return run_ij_slti (rs, rt, imm, target);
-            case 0x0b: return run_ij_sltiu(rs, rt, imm, target);
-            case 0x0c: return run_ij_andi (rs, rt, imm, target);
-            case 0x0d: return run_ij_ori  (rs, rt, imm, target);
-            case 0x0e: return run_ij_xori (rs, rt, imm, target);
-            case 0x0f: return run_ij_lui  (rs, rt, imm, target);
-            case 0x10: return run_ij_unk  (rs, rt, imm, target);
-            case 0x11: return run_ij_unk  (rs, rt, imm, target);
-            case 0x12: return run_ij_unk  (rs, rt, imm, target);
-            case 0x13: return run_ij_unk  (rs, rt, imm, target);
-            case 0x14: return run_ij_unk  (rs, rt, imm, target);
-            case 0x15: return run_ij_unk  (rs, rt, imm, target);
-            case 0x16: return run_ij_unk  (rs, rt, imm, target);
-            case 0x17: return run_ij_unk  (rs, rt, imm, target);
-            case 0x18: return run_ij_unk  (rs, rt, imm, target);
-            case 0x19: return run_ij_unk  (rs, rt, imm, target);
-            case 0x1a: return run_ij_unk  (rs, rt, imm, target);
-            case 0x1b: return run_ij_unk  (rs, rt, imm, target);
-            case 0x1c: return run_ij_unk  (rs, rt, imm, target);
-            case 0x1d: return run_ij_unk  (rs, rt, imm, target);
-            case 0x1e: return run_ij_unk  (rs, rt, imm, target);
-            case 0x1f: return run_ij_unk  (rs, rt, imm, target);
-            case 0x20: return run_ij_lb   (rs, rt, imm, target);
-            case 0x21: return run_ij_lh   (rs, rt, imm, target);
-            case 0x22: return run_ij_lwl  (rs, rt, imm, target);
-            case 0x23: return run_ij_lw   (rs, rt, imm, target);
-            case 0x24: return run_ij_lbu  (rs, rt, imm, target);
-            case 0x25: return run_ij_lhu  (rs, rt, imm, target);
-            case 0x26: return run_ij_lwr  (rs, rt, imm, target);
-            case 0x27: return run_ij_unk  (rs, rt, imm, target);
-            case 0x28: return run_ij_sb   (rs, rt, imm, target);
-            case 0x29: return run_ij_sh   (rs, rt, imm, target);
-            case 0x2a: return run_ij_swl  (rs, rt, imm, target);
-            case 0x2b: return run_ij_sw   (rs, rt, imm, target);
-            case 0x2c: return run_ij_unk  (rs, rt, imm, target);
-            case 0x2d: return run_ij_unk  (rs, rt, imm, target);
-            case 0x2e: return run_ij_swr  (rs, rt, imm, target);
-            case 0x2f: return run_ij_unk  (rs, rt, imm, target);
-            case 0x30: return run_ij_unk  (rs, rt, imm, target);
-            case 0x31: return run_ij_unk  (rs, rt, imm, target);
-            case 0x32: return run_ij_unk  (rs, rt, imm, target);
-            case 0x33: return run_ij_unk  (rs, rt, imm, target);
-            case 0x34: return run_ij_unk  (rs, rt, imm, target);
-            case 0x35: return run_ij_unk  (rs, rt, imm, target);
-            case 0x36: return run_ij_unk  (rs, rt, imm, target);
-            case 0x37: return run_ij_unk  (rs, rt, imm, target);
-            case 0x38: return run_ij_unk  (rs, rt, imm, target);
-            case 0x39: return run_ij_unk  (rs, rt, imm, target);
-            case 0x3a: return run_ij_unk  (rs, rt, imm, target);
-            case 0x3b: return run_ij_unk  (rs, rt, imm, target);
-            case 0x3c: return run_ij_unk  (rs, rt, imm, target);
-            case 0x3d: return run_ij_unk  (rs, rt, imm, target);
-            case 0x3e: return run_ij_unk  (rs, rt, imm, target);
-            case 0x3f: return run_ij_bios (rs, rt, imm, target);
-            // `opcode` is 6 bit wide, so it's impossible to receive anything higher than 0x3f (63).
-            default: std::unreachable();
-        };
-        // clang-format on
+        if constexpr (c.bios_mode == BiosMode::HLE || c.fault_check == FaultCheck::HARDWARE) {
+            static constexpr ij_inst_fn fns[0x40]{
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_j,    &P::run_ij_jal,
+                &P::run_ij_beq,  &P::run_ij_bne,   &P::run_ij_blez, &P::run_ij_bgtz,
+                &P::run_ij_addi, &P::run_ij_addiu, &P::run_ij_slti, &P::run_ij_sltiu,
+                &P::run_ij_andi, &P::run_ij_ori,   &P::run_ij_xori, &P::run_ij_lui,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_lb,   &P::run_ij_lh,    &P::run_ij_lwl,  &P::run_ij_lw,
+                &P::run_ij_lbu,  &P::run_ij_lhu,   &P::run_ij_lwr,  &P::run_ij_unk,
+                &P::run_ij_sb,   &P::run_ij_sh,    &P::run_ij_swl,  &P::run_ij_sw,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_swr,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_bios,
+            };
+            return std::invoke(fns[opcode], this, rs, rt, imm, target);
+        } else {
+            static constexpr ij_inst_fn fns[0x80]{
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_j,    &P::run_ij_jal,
+                &P::run_ij_beq,  &P::run_ij_bne,   &P::run_ij_blez, &P::run_ij_bgtz,
+                &P::run_ij_addi, &P::run_ij_addiu, &P::run_ij_slti, &P::run_ij_sltiu,
+                &P::run_ij_andi, &P::run_ij_ori,   &P::run_ij_xori, &P::run_ij_lui,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_lb,   &P::run_ij_lh,    &P::run_ij_lwl,  &P::run_ij_lw,
+                &P::run_ij_lbu,  &P::run_ij_lhu,   &P::run_ij_lwr,  &P::run_ij_unk,
+                &P::run_ij_sb,   &P::run_ij_sh,    &P::run_ij_swl,  &P::run_ij_sw,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_swr,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_bios,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_j,    &P::run_ij_jal,
+                &P::run_ij_beq,  &P::run_ij_bne,   &P::run_ij_blez, &P::run_ij_bgtz,
+                &P::run_ij_addi, &P::run_ij_addiu, &P::run_ij_slti, &P::run_ij_sltiu,
+                &P::run_ij_andi, &P::run_ij_ori,   &P::run_ij_xori, &P::run_ij_lui,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_nop,  &P::run_ij_nop,   &P::run_ij_nop,  &P::run_ij_nop,
+                &P::run_ij_nop,  &P::run_ij_nop,   &P::run_ij_nop,  &P::run_ij_unk,
+                &P::run_ij_nop,  &P::run_ij_nop,   &P::run_ij_nop,  &P::run_ij_nop,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_nop,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_unk,
+                &P::run_ij_unk,  &P::run_ij_unk,   &P::run_ij_unk,  &P::run_ij_bios,
+            };
+            uint32_t const index = opcode + cp0.reg.n.Status.fields.IsC * 0x40;
+            return std::invoke(fns[index], this, rs, rt, imm, target);
+        }
     } catch (InstructionException& e) {
         e.opcode = opcode;
         fflush(stdout);
@@ -1062,7 +1002,13 @@ template<R3000CoreConfig c>
 uint64_t R3000Core<c>::Private::run_cop0_mtc0(uint32_t rd, uint32_t rt)
 {
     print_trace();
-    cp0.reg.r[rd] = core.gpr.r[rt];
+    auto const prev = std::exchange(cp0.reg.r[rd], core.gpr.r[rt]);
+    if (rd == offsetof(CP0R, Status) / sizeof(uint32_t)) {
+        auto const prev_reg = std::bit_cast<sr_t>(prev);
+        if (prev_reg.IsC != cp0.reg.n.Status.fields.IsC) {
+            bus.isolate_cache(cp0.reg.n.Status.fields.IsC);
+        }
+    }
     return 1;
 }
 
@@ -1217,6 +1163,13 @@ uint64_t R3000Core<c>::Private::run_ij_lui(uint32_t, uint32_t rt, uint32_t imm, 
 {
     print_trace();
     core.gpr.r[rt] = imm << 16;
+    return 1;
+}
+
+template<R3000CoreConfig c>
+uint64_t R3000Core<c>::Private::run_ij_nop(uint32_t, uint32_t, uint32_t, uint32_t)
+{
+    print_trace();
     return 1;
 }
 
@@ -1736,9 +1689,9 @@ void R3000Core<c>::load_bios(std::filesystem::path path)
 std::unique_ptr<R3000> R3000::build()
 {
     return std::make_unique<R3000Core<{
-        .fault_check = FaultCheck::SOFTWARE,
+        .fault_check = FaultCheck::HARDWARE,
         .alignment_check = AlignmentCheck::NO_CHECK,
-        .bios_mode = BiosMode::HLE,
+        .bios_mode = BiosMode::LLE,
         .load_delay = false,
     }>>();
 }

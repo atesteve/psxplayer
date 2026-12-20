@@ -16,6 +16,7 @@ public:
 
     void init(R3000* emu);
     void load_bios(std::filesystem::path path);
+    void isolate_cache(bool isolate);
 
     template<std::integral Int>
     Int read_mem(uint32_t addr) {

@@ -91,6 +91,7 @@ set(TARGET_SRC
   src/util/util.h
   src/util/printf-glue.cpp
   src/util/printf-glue.h
+  resources/openbios.bin
 )
 
 if(WIN32)

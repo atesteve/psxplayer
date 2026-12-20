@@ -45,6 +45,8 @@ constexpr auto PSX_IO_ADDRS = std::to_array<r3000_ptr_t>({0x1f801000, 0x9f801000
 constexpr uint32_t PSX_ROM_SIZE = 512 * 1024;
 constexpr auto PSX_ROM_ADDRS = std::to_array<r3000_ptr_t>({0x1fc00000, 0x9fc00000, 0xbfc00000});
 
+constexpr uint32_t PSX_CORE_REGS_ADDR = 0xfffe0000;
+
 // When debugging, since we are expecting SIGSEGV to occur during normal program execution, we
 // disable SIGSEGV with `handle SIGSEGV nostop noprint pass` or similar. Unfortunately, that means
 // that we will miss "real" SIGSEGV signals during debug. To avoid missing them while debugging, use
@@ -82,6 +84,16 @@ void map_memory(std::string name,
         auto* addr = mem_space + offset;
         if (mmap(addr, size, flags, MAP_SHARED | MAP_FIXED, fd, 0) == nullptr) {
             throw_errno(fmt::format("Failed to map {} to address {:#010x}", name, offset));
+        }
+    }
+}
+
+void protect_memory(uint8_t* mem_space, uint32_t size, auto const& offsets, int flags)
+{
+    for (auto const offset : offsets) {
+        auto* addr = mem_space + offset;
+        if (mprotect(addr, size, flags)) {
+            throw_errno(fmt::format("Failed to reprotect {:#010x}", offset));
         }
     }
 }
@@ -220,6 +232,7 @@ struct MMAPR3000Bus::Private {
     // Use an initialization function instead of a constructor so that the destructor always runs.
     void init(R3000* emu);
     void load_bios(std::filesystem::path path);
+    void isolate_cache(bool isolate, bool update);
 
     template<std::integral Int>
     Int sigsegv_handler(void* ptr, AccessType type, Int value = 0);
@@ -231,6 +244,7 @@ struct MMAPR3000Bus::Private {
     void protect_hw(bool throwOnError = true);
 
     uint8_t* mem_space = nullptr;
+    bool isolated_cache = false;
     int ram_memfd = -1;
     int spad_memfd = -1;
     int rom_memfd = -1;
@@ -286,6 +300,14 @@ void MMAPR3000Bus::Private::load_bios(std::filesystem::path path)
     }
 }
 
+void MMAPR3000Bus::Private::isolate_cache(bool isolate, bool update)
+{
+    if (update) {
+        isolated_cache = isolate;
+    }
+    protect_memory(mem_space, PSX_RAM_SIZE, PSX_RAM_ADDRS, isolate ? 0 : (PROT_READ | PROT_WRITE));
+}
+
 MMAPR3000Bus::Private::~Private()
 {
     uninstall_handler(SIGSEGV);
@@ -330,6 +352,14 @@ Int MMAPR3000Bus::Private::sigsegv_handler(void* ptr, AccessType type, Int value
         } else {
             return dispatcher.read_reg<Int>(reg_addr);
         }
+    }
+    else if (std::ranges::any_of(PSX_RAM_ADDRS, [&](r3000_ptr_t base_addr) {
+            return cpu_addr >= base_addr && cpu_addr + sizeof(Int) <= base_addr + PSX_RAM_SIZE;
+        })) {
+        return 0;
+    }
+    else if (cpu_addr >= PSX_CORE_REGS_ADDR) {
+        return 0;
     }
 
     auto const addr = (uint8_t*)ptr - mem_space;
@@ -452,18 +482,38 @@ void MMAPR3000Bus::load_bios(std::filesystem::path path)
     _p->load_bios(std::move(path));
 }
 
+void MMAPR3000Bus::isolate_cache(bool isolate)
+{
+    _p->isolate_cache(isolate, true);
+}
+
 void MMAPR3000Bus::take_snapshot(SnapshotSerializer& s)
 {
+    ScopeGuard restore_cache_isolation{[this] { _p->isolate_cache(true, false); }};
+    if (_p->isolated_cache) {
+        _p->isolate_cache(false, false);
+    } else {
+        restore_cache_isolation.dismiss();
+    }
+
     s.serialize(std::span{_p->mem_space, PSX_RAM_SIZE});
     s.serialize(std::span{_p->mem_space + PSX_SPAD_ADDRS[0], PSX_SPAD_SIZE});
     s.serialize(_p->device_mem);
+    s.serialize(_p->isolated_cache);
 }
 
 void MMAPR3000Bus::restore_snapshot(SnapshotDeserializer& s)
 {
+    if (_p->isolated_cache) {
+        _p->isolate_cache(false, false);
+    }
     s.deserialize(std::span{_p->mem_space, PSX_RAM_SIZE});
     s.deserialize(std::span{_p->mem_space + PSX_SPAD_ADDRS[0], PSX_SPAD_SIZE});
     s.deserialize(_p->device_mem);
+    s.deserialize(_p->isolated_cache);
+    if (_p->isolated_cache) {
+        _p->isolate_cache(true, false);
+    }
 }
 
 MMAPR3000Bus::MMAPR3000Bus()
